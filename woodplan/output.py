@@ -140,6 +140,7 @@ def design_payload(design_id: str, p: Plan) -> dict:
             "dims": dims, "material": m.description,
             "size": part.size, "matrix": part.matrix4(), "shape": part.shape, "axis": part.length_axis,
             "open": any(f.get("type") == "open_ends" for f in part.features),
+            "profile": part.profile, "depth": part.size[part.axes[2]],
             "color": m.color, "opacity": m.opacity, "glow": m.glow, "stainable": m.takes_stain, "group": part.group,
         })
 
@@ -187,7 +188,7 @@ PAGE_CSS = """
   .card p { margin: 0 0 8px; font-size: 13px; color: #4b4339; }
   .card .facts { font-size: 12px; color: var(--muted); }
   section.tab { display: none; } section.tab.on { display: block; }
-  #tab-3d { position: fixed; top: 54px; left: 0; right: 0; bottom: 0; } #tab-3d.on { display: block; }
+  #tab-3d { position: fixed; top: var(--header-h, 54px); left: 0; right: 0; bottom: 0; } #tab-3d.on { display: block; }
   #view { position: absolute; inset: 0; background: var(--bg); }
   .panel { position: absolute; background: rgba(255,255,255,.93); border-radius: 8px; padding: 10px 14px; box-shadow: 0 1px 4px rgba(0,0,0,.15); }
   #controls { top: 12px; left: 12px; width: 300px; }
@@ -199,6 +200,21 @@ PAGE_CSS = """
   .swatches span { width: 20px; height: 20px; border-radius: 4px; border: 1px solid rgba(0,0,0,.2); cursor: pointer; }
   .swatches span.on { outline: 2px solid var(--ink); outline-offset: 1px; }
   #info { bottom: 12px; left: 12px; min-width: 220px; } #info span { color: var(--muted); font-size: 12px; }
+  #controls-toggle { display: none; }
+  @media (max-width: 700px) {
+    header { gap: 8px 12px; padding: 8px 12px; }
+    header h1 { font-size: 15px; }
+    header .meta { font-size: 12px; width: 100%; order: 3; }
+    nav { margin-left: 0; width: 100%; order: 4; overflow-x: auto; flex-wrap: nowrap; }
+    nav .btn { white-space: nowrap; padding: 5px 10px; }
+    #controls { top: 8px; left: 8px; right: 8px; width: auto; max-height: calc(100% - 90px); overflow-y: auto; padding: 8px 10px; }
+    #controls-toggle { display: block; width: 100%; text-align: left; }
+    #controls:not(.open) #controls-body { display: none; }
+    #info { left: 8px; right: 8px; bottom: 8px; min-width: 0; font-size: 13px; }
+    .doc { padding: 4px 12px 40px; }
+    table { display: block; overflow-x: auto; }
+    #home { padding: 14px; }
+  }
   .doc { max-width: 1100px; margin: 0 auto; padding: 8px 24px 60px; }
   h2 { font-size: 18px; margin: 28px 0 10px; border-bottom: 2px solid var(--ink); padding-bottom: 4px; }
   h3 { font-size: 15px; margin: 20px 0 8px; }
@@ -245,6 +261,7 @@ const stainList = () => [
 ];
 const findStain = (name) => stainList().find((s) => s.name === name) || stainList()[0];
 let stainName = null;
+let stainPicked = false;  // once the user picks a stain, it follows them across designs
 
 function renderStainUI() {
   const sel = $('#stain');
@@ -278,7 +295,7 @@ function applyStain() {
   const s = findStain(stainName);
   window.woodplan.setStain(s.color ? { color: s.color, strength: s.strength } : null);
 }
-function selectStain(name) { stainName = name; renderStainUI(); applyStain(); }
+function selectStain(name) { stainName = name; stainPicked = true; renderStainUI(); applyStain(); }
 function editStain(changes) {
   const s = findStain(stainName);
   if (s.custom) {
@@ -288,6 +305,7 @@ function editStain(changes) {
     edits[s.name] = { ...(edits[s.name] || {}), color: s.color || '#c49a5c', strength: s.strength, ...changes };
     store.set('presetEdits', edits);
   }
+  stainPicked = true;
   renderStainUI(); applyStain();
 }
 function setupStainUI() {
@@ -333,7 +351,7 @@ function showDesign(d, tab) {
     $('#groups').innerHTML = d.groups.map((g) => `<label><input type="checkbox" data-group="${g}" checked> ${g}</label>`).join(' ');
     for (const box of document.querySelectorAll('#groups input'))
       box.onchange = () => window.woodplan.setGroupVisible(box.dataset.group, box.checked);
-    if (stainName === null) stainName = d.stain;
+    if (!stainPicked) stainName = d.stain;
     window.woodplan.load(d.model);
     renderStainUI(); applyStain();
   }
@@ -343,7 +361,7 @@ function showDesign(d, tab) {
   $('#meta').classList.remove('hidden');
   for (const b of document.querySelectorAll('#design-nav button')) b.classList.toggle('on', b.dataset.tab === tab);
   for (const s of document.querySelectorAll('section.tab')) s.classList.toggle('on', s.id === 'tab-' + tab);
-  window.woodplan.resize();
+  fitHeader();
   if (tab !== '3d') window.scrollTo(0, 0);
 }
 
@@ -361,8 +379,17 @@ function route() {
 }
 function go(id, tab) { location.hash = id ? `design=${id}&tab=${tab}` : ''; }
 
+// Keep the 3D view just below the header, whatever height it wraps to.
+function fitHeader() {
+  document.documentElement.style.setProperty('--header-h', document.querySelector('header').offsetHeight + 'px');
+  window.woodplan.resize();
+}
+
 function start() {
   setupStainUI();
+  $('#controls-toggle').onclick = () => $('#controls').classList.toggle('open');
+  new ResizeObserver(fitHeader).observe(document.querySelector('header'));
+  window.addEventListener('resize', fitHeader);
   renderHome();
   $('#search').oninput = (e) => renderHome(e.target.value);
   $('#lib-btn').onclick = () => go(null);
@@ -391,6 +418,8 @@ def site_html(payloads: list[dict], title: str = "Design Library") -> str:
 
 <section id="tab-3d" class="tab"><div id="view"></div>
 <div id="controls" class="panel">
+  <button id="controls-toggle" class="btn small">Stain &amp; view options &#9662;</button>
+  <div id="controls-body">
   <div class="row"><label>Stain</label><select id="stain" style="flex:1"></select></div>
   <div id="swatches" class="swatches"></div>
   <div class="row"><label>Colour</label><input id="stain-color" type="color">
@@ -399,7 +428,8 @@ def site_html(payloads: list[dict], title: str = "Design Library") -> str:
     <button id="stain-delete" class="btn small">Delete</button></div>
   <div id="stain-note" class="muted"></div>
   <div class="row" id="groups"></div>
-  <div class="muted">Drag to orbit, scroll to zoom, right-drag to pan. Stain is a preview; the shopping list uses the stain chosen at build time.</div>
+  <div class="muted">Drag to orbit, scroll or pinch to zoom, right-drag or two-finger drag to pan. Stain is a preview; the shopping list uses the stain chosen at build time.</div>
+  </div>
 </div>
 <div id="info" class="panel">Click a part for details</div></section>
 <section id="tab-bom" class="tab"><div class="doc" id="bom"></div></section>

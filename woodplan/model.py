@@ -4,8 +4,11 @@ Conventions
 -----------
 * Units are inches; weights are pounds.
 * World axes: X = width (left -> right), Y = depth (front -> back), Z = height (floor up).
-* A part is a board (`shape="box"`) or a round part (`shape="cylinder"`, whose axis runs
-  along its length). It is first placed axis-aligned: `origin` is its min corner and `size`
+* A part is a board (`shape="box"`), a round part (`shape="cylinder"`, whose axis runs
+  along its length), or a board cut to an outline (`shape="prism"`): `profile` is a list of
+  (u, v) points on its face, u along the length and v across the width, measured from the
+  part's origin corner, and the outline is extruded through the thickness. Keep profiles
+  convex (tapers, angled ends, clipped corners); the drawings outline the convex hull. It is first placed axis-aligned: `origin` is its min corner and `size`
   its extent along X, Y and Z. Then it can be rotated with `rotate`, a list of
   (axis, degrees) applied in order about `pivot` (default: the part's center).
   Rotation follows the right-hand rule: ("y", -10) tilts the +X end of a part up by 10 degrees.
@@ -96,7 +99,8 @@ class Part:
     notes: str = ""
     cut_extra: float = 0.0       # extra length to cut before trimming to final size
     group: str = "frame"         # used for show/hide in the preview
-    shape: str = "box"           # "box" or "cylinder"
+    shape: str = "box"           # "box", "cylinder" or "prism"
+    profile: list | None = None  # prism outline [(u, v), ...] on the length x width face
     rotate: list = field(default_factory=list)  # [(axis, degrees), ...]
     pivot: tuple | None = None   # world point to rotate about; default = part center
 
@@ -116,9 +120,22 @@ class Part:
         return rest[0], rest[1], self.size[la]
 
     @property
+    def axes(self) -> tuple:
+        """World axes (before rotation) of the length, width and thickness."""
+        la = self.length_axis
+        rest = sorted((i for i in range(3) if i != la), key=lambda i: self.size[i])
+        return la, rest[1], rest[0]
+
+    @property
     def volume(self) -> float:
         t, w, l = self.dims
-        return math.pi * t * t / 4 * l if self.shape == "cylinder" else t * w * l
+        if self.shape == "cylinder":
+            return math.pi * t * t / 4 * l
+        if self.shape == "prism":
+            pts = self.profile
+            area = abs(sum(pts[i][0] * pts[i - 1][1] - pts[i - 1][0] * pts[i][1] for i in range(len(pts)))) / 2
+            return area * t
+        return t * w * l
 
     @property
     def local_center(self) -> tuple:
@@ -147,6 +164,17 @@ class Part:
     def points(self, segments: int = 24) -> list[tuple]:
         """Outline points in world space: box corners, or the rims of a cylinder."""
         c, s = self.local_center, self.size
+        if self.shape == "prism":
+            la, wa, ta = self.axes
+            pts = []
+            for u, v in self.profile:
+                for w in (0, s[ta]):
+                    p = list(self.origin)
+                    p[la] += u
+                    p[wa] += v
+                    p[ta] += w
+                    pts.append(self.to_world(tuple(p)))
+            return pts
         if self.shape == "cylinder":
             la = self.length_axis
             a, b = [i for i in range(3) if i != la]
@@ -170,8 +198,26 @@ class Part:
         return min(vals), max(vals)
 
     def matrix4(self) -> list:
-        """Column-major 4x4 transform of a unit-centred part, for three.js."""
+        """Column-major 4x4 transform for three.js.
+
+        Boxes and cylinders: places a part centred on the origin.
+        Prisms: maps the profile's (u, v) and the extrusion depth w to world space.
+        """
         r = self.rotation
+        if self.shape == "prism":
+            la, wa, ta = self.axes
+            e = lambda i: tuple(1.0 if k == i else 0.0 for k in range(3))
+            cols = [_apply(r, e(la)), _apply(r, e(wa)), _apply(r, e(ta))]
+            o = list(self.origin)
+            # Keep the matrix a pure rotation (det +1) so normals and lighting stay right.
+            m = (e(la), e(wa), e(ta))
+            det = (m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0])
+                   + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]))
+            if det < 0:
+                cols[2] = tuple(-x for x in cols[2])
+                o[ta] += self.size[ta]
+            t = self.to_world(tuple(o))
+            return [*cols[0], 0, *cols[1], 0, *cols[2], 0, *t, 1]
         t = self.center
         return [r[0][0], r[1][0], r[2][0], 0,
                 r[0][1], r[1][1], r[2][1], 0,

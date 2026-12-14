@@ -53,7 +53,10 @@ let selected = null;
 
 function makeMesh(p) {
   let geo;
-  if (p.shape === 'cylinder') {
+  if (p.shape === 'prism') {
+    const shape = new THREE.Shape(p.profile.map(([x, y]) => new THREE.Vector2(x, y)));
+    geo = new THREE.ExtrudeGeometry(shape, { depth: p.depth, bevelEnabled: false });
+  } else if (p.shape === 'cylinder') {
     const la = p.axis;
     const d = p.size[[0, 1, 2].find((i) => i !== la)];
     geo = new THREE.CylinderGeometry(d / 2, d / 2, p.size[la], 40, 1, !!p.open);

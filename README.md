@@ -54,7 +54,9 @@ to `--stain` at build time.
 ## Modelling
 
 - Units are inches and pounds. X = width, Y = depth (front to back), Z = height.
-- A `Part` is a board (`shape="box"`) or round stock (`shape="cylinder"`, axis along its length).
+- A `Part` is a board (`shape="box"`), round stock (`shape="cylinder"`, axis along its length), or a board cut
+  to an outline (`shape="prism"` with `profile=[(u, v), ...]` on its face, u along the length, v across the width;
+  keep it convex), e.g. the tapered sides of the vinyl box.
   Place it axis-aligned with `origin` (min corner) and `size`, then optionally rotate it:
   `rotate=[("y", -8)]` about `pivot` (right-hand rule; that example tilts the +X end up 8°).
 - Parts with the same name, size, shape and material are grouped in the cut list.
@@ -76,7 +78,8 @@ the outline of all parts touching the floor. These are static estimates.
 
 ## Current limitations
 
-- Angled parts are drawn correctly, but angled end cuts (miters, bevels) aren't listed in the cut list yet.
+- Angled parts and profiled boards are drawn correctly; miter and bevel angles go in part notes, not their own cut-list column.
+- Profiles must be convex (no inside notches) to draw accurately.
 - Joinery (dowels, pocket holes) is described in notes and hardware, not modelled.
 - Sheet-goods layout estimates how many sheets you need; it isn't a cutting diagram.
 - Stain colours are approximations; test on offcuts.

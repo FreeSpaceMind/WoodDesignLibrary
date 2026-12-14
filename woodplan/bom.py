@@ -33,7 +33,7 @@ class CutItem:
 def _key(p: Part) -> tuple:
     t, w, l = p.dims
     r = lambda v: round(v * 64)
-    return (p.name, p.material, p.shape, r(t), r(w), r(l), repr(p.features))
+    return (p.name, p.material, p.shape, r(t), r(w), r(l), repr(p.features), repr(p.profile))
 
 
 def cut_list(design: Design) -> list[CutItem]:

@@ -155,7 +155,10 @@ def assembly_sheet(design: Design, total_sheets: int, details: list | None = Non
     lo, hi = design.extent()
 
     avail_h = SHEET_H - 2 * MARGIN - 1.3 * DPI
-    n = _pick_scale(H, avail_h)
+    # Front and side views share one scale and must fit side by side, leaving the
+    # right-hand ~4" for the top view and details, plus room for labels and dimensions.
+    avail_w = SHEET_W - 2 * MARGIN - (1.6 + 1.3 + 0.6 + 4.2) * DPI
+    n = max(_pick_scale(H, avail_h), _pick_scale(W + D, avail_w))
     s = DPI / n
     base_y = MARGIN + 0.6 * DPI + H * s  # floor line on paper
 
@@ -255,7 +258,22 @@ def _part_cell(svg: Svg, design: Design, c: CutItem, x0: float, y0: float, cw: f
     # Outline, including corner notches if any.
     notch = next((f for f in c.features if f["type"] == "corner_notch"), None)
     fill = _lighten(mat.color)
-    if c.shape == "cylinder":
+    if c.shape == "prism":
+        prof = c.instances[0].profile
+        pts = " ".join(f"{px + u * s:.2f},{py + ph - v * s:.2f}" for u, v in prof)
+        svg.add(f"<polygon points='{pts}' fill='{fill}' stroke='{INK}'/>")
+        eps = 1e-6
+        # Dimension what the overall size doesn't: heights along the left end, and
+        # where the outline leaves the top edge, measured from the right end.
+        for v in sorted({v for u, v in prof if u < eps and eps < v < c.w - eps}):
+            svg.dim_v(py + ph - v * s, py + ph, px, px - 0.25 * DPI, v)
+        for v in sorted({v for u, v in prof if u > c.l - eps and eps < v < c.w - eps}):
+            svg.dim_v(py + ph - v * s, py + ph, px + pw, px + pw + 0.6 * DPI, v)
+        for u in sorted({u for u, v in prof if v > c.w - eps and eps < u < c.l - eps}):
+            svg.dim_h(px + u * s, px + pw, py, py - 0.25 * DPI, c.l - u)
+        for u in sorted({u for u, v in prof if v < eps and eps < u < c.l - eps}):
+            svg.dim_h(px, px + u * s, py + ph, py + ph + 0.55 * DPI, u)
+    elif c.shape == "cylinder":
         svg.rect(px, py, pw, ph, fill=fill, extra=f"rx='{min(ph / 2, 6):.1f}'")
         svg.line(px, py + ph / 2, px + pw, py + ph / 2, "#999", 0.6, dash="8 3 2 3")  # centre line
     elif notch:
