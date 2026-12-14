@@ -112,12 +112,33 @@ def _draw_view(svg: Svg, design: Design, view: str, ox: float, oy: float, s: flo
             purchased.append(poly)
         else:
             svg.add(f"<polygon points='{poly}' fill='{_lighten(mat.color)}' stroke='{INK}' stroke-width='0.9'/>")
+            if p.axes[2] == da and not p.rotate:
+                for q in _slot_outlines(p):
+                    pts2 = " ".join(f"{ox + w[ua] * s:.2f},{oy - w[va] * s:.2f}" for w in q)
+                    svg.add(f"<polygon points='{pts2}' fill='white' stroke='{INK}' stroke-width='0.9'/>")
     for poly in purchased:
         svg.add(f"<polygon points='{poly}' fill='none' stroke='#999' stroke-width='0.8' stroke-dasharray='6 3'/>")
     if view != "top":  # floor line
         lo, hi = design.extent()
         svg.line(ox + (lo[ua] - 2) * s, oy, ox + (hi[ua] + 2) * s, oy, INK, 1.4)
     svg.add("</g>")
+
+
+def _slot_outlines(p: Part) -> list:
+    """World-space outlines of a part's through slots (on its near face; it's a through cut)."""
+    from .model import stadium
+    la, wa, _ = p.axes
+    out = []
+    for f in p.features:
+        if f.get("type") == "slot":
+            pts = []
+            for u, v in stadium(f["a"], f["b"], f["d"]):
+                q = list(p.origin)
+                q[la] += u
+                q[wa] += v
+                pts.append(tuple(q))
+            out.append(pts)
+    return out
 
 
 def _view_size(design: Design, view: str):
@@ -249,7 +270,7 @@ def _part_cell(svg: Svg, design: Design, c: CutItem, x0: float, y0: float, cw: f
         note_y += 13
 
     left, right = x0 + 0.45 * DPI, x0 + cw - 0.55 * DPI
-    stacked = sum(1 for f in c.features if f["type"] in ("hole", "hole_row", "rect_cutout", "end_slot"))
+    stacked = sum(1 for f in c.features if f["type"] in ("hole", "hole_row", "rect_cutout", "end_slot", "slot", "dado", "holes", "radius"))
     top, bottom = note_y + (0.3 + 0.2 * max(stacked, 1)) * DPI, y0 + ch - 0.6 * DPI
     s = min((right - left) / c.l, (bottom - top) / c.w)
     pw, ph = c.l * s, c.w * s
@@ -262,16 +283,16 @@ def _part_cell(svg: Svg, design: Design, c: CutItem, x0: float, y0: float, cw: f
         prof = c.instances[0].profile
         pts = " ".join(f"{px + u * s:.2f},{py + ph - v * s:.2f}" for u, v in prof)
         svg.add(f"<polygon points='{pts}' fill='{fill}' stroke='{INK}'/>")
-        eps = 1e-6
+        eps = 1e-6 if not any(f["type"] == "radius" for f in c.features) else -1  # radii: label instead
         # Dimension what the overall size doesn't: heights along the left end, and
         # where the outline leaves the top edge, measured from the right end.
-        for v in sorted({v for u, v in prof if u < eps and eps < v < c.w - eps}):
+        for v in sorted({v for u, v in prof if u < eps and eps < v < c.w - eps} if eps > 0 else ()):
             svg.dim_v(py + ph - v * s, py + ph, px, px - 0.25 * DPI, v)
-        for v in sorted({v for u, v in prof if u > c.l - eps and eps < v < c.w - eps}):
+        for v in sorted({v for u, v in prof if u > c.l - eps and eps < v < c.w - eps} if eps > 0 else ()):
             svg.dim_v(py + ph - v * s, py + ph, px + pw, px + pw + 0.6 * DPI, v)
-        for u in sorted({u for u, v in prof if v > c.w - eps and eps < u < c.l - eps}):
+        for u in sorted({u for u, v in prof if v > c.w - eps and eps < u < c.l - eps} if eps > 0 else ()):
             svg.dim_h(px + u * s, px + pw, py, py - 0.25 * DPI, c.l - u)
-        for u in sorted({u for u, v in prof if v < eps and eps < u < c.l - eps}):
+        for u in sorted({u for u, v in prof if v < eps and eps < u < c.l - eps} if eps > 0 else ()):
             svg.dim_h(px, px + u * s, py + ph, py + ph + 0.55 * DPI, u)
     elif c.shape == "cylinder":
         svg.rect(px, py, pw, ph, fill=fill, extra=f"rx='{min(ph / 2, 6):.1f}'")
@@ -320,6 +341,44 @@ def _part_cell(svg: Svg, design: Design, c: CutItem, x0: float, y0: float, cw: f
             ly = py + ph + (0.5 + 0.15 * above) * DPI
             svg.line(px + pw - dep * s / 2, sy + w * s, px + pw - dep * s / 2 - 10, ly - 3, DIM, 0.6)
             svg.text(px + pw - dep * s / 2 - 12, ly, f.get("label", f"{fmt_in(w)} slot"), 9, "end", DIM)
+            above += 1
+        elif t == "radius":
+            # Label the arc at the given corner: (u, v) of the corner the radius replaces.
+            u, v = f["corner"]
+            r = f["r"]
+            k = 0.2929  # 1 - cos 45: where the arc crosses the corner's diagonal
+            ax = px + (u + (-1 if u > 0 else 1) * r * k) * s
+            ay = py + ph - (v + (-1 if v > 0 else 1) * r * k) * s
+            lx, ly = ax + 16, ay + (-16 if v > 0 else 16)
+            svg.line(ax, ay, lx, ly, DIM, 0.6)
+            svg.text(lx + 2, ly + (0 if v > 0 else 8), f"R {fmt_in(r)}", 9, color=DIM)
+            if "label" in f:
+                svg.text(px + 2, py - 0.08 * DPI - 13 * above, f["label"], 9, color=DIM)
+                above += 1
+        elif t == "slot":
+            # Round-ended through slot: drill the two ends, saw between, sand.
+            from .model import stadium
+            a, b, d = f["a"], f["b"], f["d"]
+            pts = " ".join(f"{px + u * s:.2f},{py + ph - v * s:.2f}" for u, v in stadium(a, b, d))
+            svg.add(f"<polygon points='{pts}' fill='white' stroke='{INK}'/>")
+            span = abs(b[1] - a[1]) + abs(b[0] - a[0])
+            svg.text(px + 2, py - 0.08 * DPI - 13 * above, f.get("label", f"{fmt_in(d)} x {fmt_in(span + d)} slot, "
+                     f"centre {fmt_in(a[0])} from the left end"), 9, color=DIM)
+            above += 1
+        elif t == "dado":
+            # Dado across the width on one face. Positions are to its lower edge, from u = 0.
+            for u in f["at"]:
+                svg.rect(px + u * s, py, f["w"] * s, ph, fill="#c9b79a", stroke=INK, width=0.6)
+                svg.text(px + u * s - 2, py + ph - 3, fmt_in(u), 8, color=DIM, rotate=-90)
+            svg.text(px + 2, py - 0.08 * DPI - 13 * above, f.get("label", f"{len(f['at'])} dados {fmt_in(f['w'])} wide x "
+                     f"{fmt_in(f['depth'])} deep; positions to the lower edge"), 9, color=DIM)
+            above += 1
+        elif t == "holes":
+            # Several holes; each position is written beside it.
+            for u, v in f["at"]:
+                circle(px + u * s, py + ph - v * s, f["d"])
+                svg.text(px + u * s + max(f["d"] / 2 * s, 2) + 3, py + ph - v * s + 3, fmt_in(u), 8, color=DIM)
+            svg.text(px + 2, py - 0.08 * DPI - 13 * above, f.get("label", f"{len(f['at'])}x {fmt_in(f['d'])} holes"), 9, color=DIM)
             above += 1
         elif t == "rect_cutout":
             u, v, w, h = f["at"] + f["size"]

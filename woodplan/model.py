@@ -12,6 +12,10 @@ Conventions
   its extent along X, Y and Z. Then it can be rotated with `rotate`, a list of
   (axis, degrees) applied in order about `pivot` (default: the part's center).
   Rotation follows the right-hand rule: ("y", -10) tilts the +X end of a part up by 10 degrees.
+* Rounded corners: build the outline with `rounded_profile` (the corners are arcs, so the
+  outline stays convex). A `{"type": "radius"}` feature labels the radius on the part drawing.
+* A `{"type": "slot"}` feature (round-ended, drilled at each end and sawn between) is also cut
+  out of a prism's 3D geometry and drawn on the assembly views.
 * Notches, holes and slots are `features` in the part's own face coordinates
   (u = along length, v = across width). They show on part drawings but are not cut out
   of the 3D geometry.
@@ -63,6 +67,35 @@ def _apply(m, v):
 
 
 IDENTITY = ((1, 0, 0), (0, 1, 0), (0, 0, 1))
+
+
+def _arc(cx, cy, r, a0, a1, n):
+    return [(cx + r * math.cos(math.radians(a0 + (a1 - a0) * k / n)),
+             cy + r * math.sin(math.radians(a0 + (a1 - a0) * k / n))) for k in range(n + 1)]
+
+
+def rounded_profile(length: float, width: float, r: float, corners=("far_low", "far_high"), n: int = 8) -> list:
+    """Outline of a length x width board with some corners rounded to radius r.
+
+    Corners are named by their end of the length (near = u 0, far = u length) and side of the
+    width (low = v 0, high = v width). Points run counter-clockwise from (0, 0).
+    """
+    L, W = length, width
+    spec = [("near_low", (0, 0), (r, r), 180), ("far_low", (L, 0), (L - r, r), 270),
+            ("far_high", (L, W), (L - r, W - r), 0), ("near_high", (0, W), (r, W - r), 90)]
+    pts = []
+    for name, corner, centre, start in spec:
+        if name in corners and r > 0:
+            pts += _arc(*centre, r, start, start + 90, n)
+        else:
+            pts.append(corner)
+    return pts
+
+
+def stadium(a: tuple, b: tuple, d: float, n: int = 10) -> list:
+    """Outline of a round-ended slot of width d whose end centres are a and b."""
+    ang = math.degrees(math.atan2(b[1] - a[1], b[0] - a[0]))
+    return _arc(*b, d / 2, ang - 90, ang + 90, n) + _arc(*a, d / 2, ang + 90, ang + 270, n)
 
 
 @dataclass

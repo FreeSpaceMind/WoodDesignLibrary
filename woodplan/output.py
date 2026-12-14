@@ -14,7 +14,7 @@ from html import escape
 from pathlib import Path
 
 from . import bom, drawings, finishes, stability
-from .model import Design, Hardware, fmt_in
+from .model import Design, Hardware, fmt_in, stadium
 
 ASSETS = Path(__file__).parent / "assets"
 
@@ -141,6 +141,7 @@ def design_payload(design_id: str, p: Plan) -> dict:
             "size": part.size, "matrix": part.matrix4(), "shape": part.shape, "axis": part.length_axis,
             "open": any(f.get("type") == "open_ends" for f in part.features),
             "profile": part.profile, "depth": part.size[part.axes[2]],
+            "holes": [stadium(f["a"], f["b"], f["d"]) for f in part.features if f.get("type") == "slot"],
             "color": m.color, "opacity": m.opacity, "glow": m.glow, "stainable": m.takes_stain, "group": part.group,
         })
 

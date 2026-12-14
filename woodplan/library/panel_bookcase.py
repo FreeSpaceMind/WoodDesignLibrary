@@ -1,0 +1,180 @@
+"""Panel bookcase: plywood sides with rounded tops, shelves in dados, black steel rods across the back.
+
+Mid-century lines with an industrial touch. The sides and shelves come from one 4x8 sheet of
+3/4" plywood with the edges left showing. The shelves sit in 1/4" dados cut with a router. Two
+solid rails under the bottom and top shelves stiffen it against racking, and the top rail is
+where it screws to the wall. Steel tubes on threaded rod act as book stops at the back and pull
+the sides tight onto the shelves; the acorn nuts show on the outside.
+"""
+from woodplan import Design, Material, Part, fmt_in, rounded_profile
+from woodplan.finishes import STEEL_DENSITY, plywood_for, species as wood
+
+PARAMS = {
+    "width": 32.0,       # outside, side to side
+    "height": 60.0,
+    "shelves": 5,        # including the bottom and top shelves
+    "lp_shelf": True,    # bottom opening tall enough for LP records
+    "radius": 3.0,       # top corners of the sides
+    "ears": 4.0,         # how far the sides rise above the top shelf
+    "hand_slots": True,  # round-ended slot through the top of each side
+    "species": "White oak",
+}
+
+T = 0.75            # plywood
+DEPTH = 11.875      # four rips from a 48" sheet with 1/8" kerfs
+DADO = 0.25         # dado depth
+KICK = 3.5          # bottom shelf height above the floor (1x4 rail under it)
+RAIL_H = 3.5        # 1x4
+RAIL_T = 0.75
+LP_CLEAR = 13.5     # LP jackets are 12-3/8"; room to tip them out
+TUBE_OD = 0.5
+ROD = 0.375
+NUT_D, NUT_L = 0.69, 0.45
+SLOT_D = 1.25
+
+
+def build(width, height, shelves, lp_shelf, radius, ears, hand_slots, species):
+    sp = wood(species)
+    ply = plywood_for(species)
+    W, H, D, n = width, height, DEPTH, int(shelves)
+    inner = W - 2 * T
+    if not 20 <= W <= 40:
+        raise ValueError("width must be 20\" to 40\": past about 32\" the plywood shelves start to sag under books")
+    if not 2 <= n <= 8:
+        raise ValueError("2 to 8 shelves")
+    if not 1.5 <= radius <= ears:
+        raise ValueError(f"radius must be 1-1/2\" to the ear height ({fmt_in(ears)})")
+
+    # Shelf positions (z of the underside). Bottom on the kick rail, top below the ears.
+    bottom_z = KICK
+    top_z = H - ears - T
+    zs = [bottom_z]
+    if lp_shelf and n > 2:
+        zs.append(bottom_z + T + LP_CLEAR)
+    m = n - len(zs)                       # shelves still to place, the top one included
+    pitch = (top_z - zs[-1]) / m
+    zs += [zs[-1] + pitch * (i + 1) for i in range(m)]
+    clears = [b - a - T for a, b in zip(zs, zs[1:])]
+    if min(clears) < 7.5:
+        raise ValueError(f"shelves only {fmt_in(min(clears))} apart: use fewer shelves or more height")
+
+    d = Design(
+        title="Panel Bookcase",
+        description=(f"{fmt_in(W)} wide x {fmt_in(H)} tall plywood bookcase with rounded tops, {n} shelves "
+                     "and black steel rods across the back."),
+        species=ply.name, stain="Clear",
+        params=dict(size=f"{fmt_in(W)} W x {fmt_in(D)} D x {fmt_in(H)} H", shelves=n,
+                    openings=", ".join(fmt_in(c) for c in clears), radius=radius, species=sp.name),
+    )
+    d.add_material(Material("ply", f"3/4\" {ply.name.lower()}", "sheet", T, sheet=(96, 48),
+                            color=ply.color, density=ply.density))
+    d.add_material(Material("1x4", f"1x4 {sp.name} S4S", "board", RAIL_T, RAIL_H, lengths=(48, 72, 96),
+                            color=sp.color, density=sp.density))
+    tube_w = 3.14159 * (TUBE_OD ** 2 - (TUBE_OD - 0.07) ** 2) / 4 * inner * STEEL_DENSITY
+    rod_w = 3.14159 * ROD ** 2 / 4 * (W + 1) * STEEL_DENSITY * 0.8
+    d.add_material(Material("tube", "1/2\" OD steel tube (rod runs inside)", "purchased", TUBE_OD,
+                            color="#2a2a2a", weight=tube_w + rod_w,
+                            notes=f"Cut to {fmt_in(inner)} from 36\" lengths. Check that 3/8\" threaded rod slides inside before buying."))
+    d.add_material(Material("nut", "3/8\"-16 acorn nut, black", "purchased", NUT_D, color="#1c1c1c", weight=0.03))
+
+    # --- sides -----------------------------------------------------------
+    rod_zs = [z + T + 1.25 for z in zs[:-1]]  # rod centres 1-1/4" above each shelf but the top
+    rod_v = D - 1.0
+    slot_u = H - ears / 2
+    side_feats = [
+        {"type": "radius", "corner": (H, 0), "r": radius, "label": f"Both top corners {fmt_in(radius)} radius"},
+        {"type": "dado", "at": [round(z, 4) for z in zs], "w": T, "depth": DADO,
+         "label": f"{n} dados {fmt_in(T)} wide x {fmt_in(DADO)} deep on the inside face, front to back; "
+                  "positions to the lower edge"},
+        {"type": "holes", "at": [(z, rod_v) for z in rod_zs], "d": 7 / 16,
+         "label": f"7/16\" holes, {fmt_in(D - rod_v)} from the back edge, positions to centre"},
+    ]
+    if hand_slots:
+        half = D / 2 - 3.0
+        side_feats.append({"type": "slot", "a": (slot_u, D / 2 - half), "b": (slot_u, D / 2 + half), "d": SLOT_D,
+                           "label": f"{fmt_in(SLOT_D)} x {fmt_in(2 * half + SLOT_D)} hand slot, centred, "
+                                    f"{fmt_in(slot_u)} from the bottom"})
+    prof = rounded_profile(H, D, radius, corners=("far_low", "far_high"))
+    side_note = "Make a mirrored pair: dados on the inside faces. Cut and rout both sides clamped together."
+    for tag, x in (("left", 0.0), ("right", W - T)):
+        d.add(Part("Side", (x, 0, 0), (T, D, H), "ply", tag=tag, grain="z", shape="prism", profile=prof,
+                   features=[dict(f) for f in side_feats], notes=side_note, group="sides"))
+
+    # --- shelves and rails --------------------------------------------------
+    shelf_len = inner + 2 * DADO
+    for i, z in enumerate(zs):
+        tag = "bottom" if i == 0 else "top" if i == n - 1 else f"shelf {i + 1}"
+        d.add(Part("Shelf", (T - DADO, 0, z), (shelf_len, D, T), "ply", tag=tag, grain="x", group="shelves",
+                   notes=f"Fits {fmt_in(DADO)} into each side."))
+    d.add(Part("Kick rail", (T, 1.0, 0), (inner, RAIL_T, RAIL_H), "1x4", grain="x",
+               notes="Set back 1\" under the bottom shelf. Glue to the shelf; 2 pocket screws each end, from the back."))
+    d.add(Part("Wall rail", (T, D - RAIL_T, top_z - RAIL_H), (inner, RAIL_T, RAIL_H), "1x4", grain="x",
+               notes="Flush with the back edge under the top shelf. Glue to the shelf; pocket screws from the back. "
+                     "Screw to a wall stud through this rail."))
+
+    # --- steel -----------------------------------------------------------------
+    for i, z in enumerate(rod_zs):
+        d.add(Part("Tube", (T, rod_v - TUBE_OD / 2, z - TUBE_OD / 2), (inner, TUBE_OD, TUBE_OD), "tube",
+                   tag=f"{i + 1}", shape="cylinder", grain="x", group="steel"))
+        for x in (-NUT_L, W):
+            d.add(Part("Acorn nut", (x, rod_v - NUT_D / 2, z - NUT_D / 2), (NUT_L, NUT_D, NUT_D), "nut",
+                       shape="cylinder", grain="x", group="steel"))
+
+    d.height_marks = [(z + T, f"shelf {i + 1}") for i, z in enumerate(zs)]
+
+    nr = len(rod_zs)
+    d.add_hardware("3/8\"-16 threaded rod, 36\" (zinc or black)", nr, f"One per tube, cut to {fmt_in(W + 0.75)}")
+    d.add_hardware("3/8\" flat washers, black", 2 * nr, "Under the acorn nuts")
+    d.add_hardware("1-1/4\" fine-thread pocket screws", 8, "Rails to the sides")
+    d.add_hardware("2-1/2\" cabinet or wood screws", 2, "Wall rail into a stud")
+    d.add_hardware("Wood glue (PVA)", 1)
+    d.add_hardware("Matte black spray paint or cold-blue", 1, "For the tubes and rods, if not bought black")
+
+    d.add_tool("Circular saw with a straightedge guide, or a track saw", "Breaking down the plywood sheet")
+    d.add_tool("Router with a 3/4\" straight bit (or a 23/32\" plywood bit) and a straightedge", "Dados")
+    d.add_tool("Jigsaw; can or bucket lid to trace the radius", "Rounded corners and the hand slots")
+    d.add_tool(f"Drill, 7/16\" bit; {fmt_in(SLOT_D)} Forstner bit or hole saw", "Rod holes; the ends of the hand slots")
+    d.add_tool("Flush-trim bit or sanding block; 1/8\" roundover bit (optional)", "Smoothing the curves; easing edges")
+    d.add_tool("Hacksaw or angle grinder with cut-off wheel, metal file", "Cutting the tube and threaded rod")
+    d.add_tool("Pocket-hole jig", "Rails")
+    d.add_tool("4 bar or pipe clamps, 36\" or longer; framing square", "Glue-up")
+    d.add_tool("Stud finder, level", "Anchoring it to the wall")
+
+    lp = f" The bottom opening is {fmt_in(clears[0])} for LPs." if lp_shelf and n > 2 else ""
+    d.steps = [
+        f"**Break down the sheet.** Rip four strips {fmt_in(D)} wide from the 48\" side. Crosscut two sides at "
+        f"{fmt_in(H)} and {n} shelves at {fmt_in(shelf_len)}. Mark the good face and the front edge of each.",
+        "**Lay out the sides as a mirrored pair.** Lay them inside face up, back edges together, bottoms aligned. "
+        "Mark every dado across both at once so they can't disagree.",
+        f"**Rout the dados** {fmt_in(DADO)} deep, front to back, with the router running against a clamped "
+        "straightedge. Test the fit on scrap first: plywood is usually under 3/4\", so a plywood bit or two passes "
+        "gives a snug fit.",
+        f"**Round the top corners.** Trace a {fmt_in(radius)} radius with a can or lid, cut just outside the line with "
+        "a jigsaw, and sand or flush-trim to the line. Trace the first side's curve onto the second so they match.",
+        "**Cut the hand slots** (if used): drill each end with the Forstner bit, half through from each face so it "
+        "doesn't tear out, then jigsaw between the holes and sand smooth." if hand_slots else
+        "**No hand slots** on this version.",
+        f"**Drill the rod holes,** 7/16\", {fmt_in(D - rod_v)} from the back edge, through both sides clamped together.",
+        f"**Cut the rails** to {fmt_in(inner)} and drill two pocket holes in each end on the back face.",
+        "**Cut the tubes and rods.** Cut tube with a hacksaw or cut-off wheel, square the ends with a file, and "
+        "paint or blacken them along with the rods.",
+        "**Sand everything to 180**, ease the edges, and dry-fit.",
+        "**Glue-up.** Glue the shelves into the dados of one side, then add the other side. Slide the tubes in and "
+        "thread the rods through; snug the nuts to pull everything tight. Check square across the diagonals. "
+        "Glue and screw the kick rail and wall rail.",
+        "**Finish.** Clear hardwax oil or water-based polyurethane. The exposed plywood edges are part of the look: "
+        "sand them well and seal them with an extra coat.",
+        "**Anchor it to the wall.** Find a stud and drive two screws through the wall rail. Do this before loading it.",
+    ]
+    d.notes = [
+        f"Openings, bottom to top: {', '.join(fmt_in(c) for c in clears)}.{lp}",
+        f"Shelf span is {fmt_in(inner)} between the sides. 3/4\" plywood starts to sag noticeably under a full "
+        "load of books past roughly 30-32\", which is why the width stops at 40\" and the default is 32\".",
+        "Always anchor a bookcase this tall to the wall. The tip check below assumes it is free-standing.",
+        "The threaded rods only need to be snug. Over-tightening crushes the plywood under the washers.",
+    ]
+    return d
+
+
+def details(design):
+    return []

@@ -55,6 +55,7 @@ function makeMesh(p) {
   let geo;
   if (p.shape === 'prism') {
     const shape = new THREE.Shape(p.profile.map(([x, y]) => new THREE.Vector2(x, y)));
+    for (const h of p.holes || []) shape.holes.push(new THREE.Path(h.map(([x, y]) => new THREE.Vector2(x, y))));
     geo = new THREE.ExtrudeGeometry(shape, { depth: p.depth, bevelEnabled: false });
   } else if (p.shape === 'cylinder') {
     const la = p.axis;
@@ -78,7 +79,8 @@ function makeMesh(p) {
   mesh.receiveShadow = true;
   mesh.userData = p;
   if (p.shape !== 'cylinder') {
-    mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo),
+    // A higher threshold keeps the facets of arcs from drawing as edges.
+    mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo, p.shape === 'prism' ? 15 : 1),
       new THREE.LineBasicMaterial({ color: 0x5a4632, transparent: true, opacity: 0.45 })));
   }
   return mesh;

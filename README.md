@@ -65,12 +65,15 @@ to `--stain` at build time.
 - Units are inches and pounds. X = width, Y = depth (front to back), Z = height.
 - A `Part` is a board (`shape="box"`), round stock (`shape="cylinder"`, axis along its length), or a board cut
   to an outline (`shape="prism"` with `profile=[(u, v), ...]` on its face, u along the length, v across the width;
-  keep it convex), e.g. the tapered sides of the vinyl box.
+  keep it convex), e.g. the tapered sides of the vinyl box. `rounded_profile(length, width, r, corners)`
+  builds an outline with radiused corners, as on the panel bookcase.
   Place it axis-aligned with `origin` (min corner) and `size`, then optionally rotate it:
   `rotate=[("y", -8)]` about `pivot` (right-hand rule; that example tilts the +X end up 8°).
 - Parts with the same name, size, shape and material are grouped in the cut list.
 - `features` appear on part drawings (not cut out of the 3D model): `corner_notch`, `hole`,
-  `hole_row`, `rect_cutout`, `end_slot`, and `open_ends` (an open tube, for shades).
+  `hole_row`, `holes` (a set, each position labelled), `dado`, `radius` (labels a rounded corner),
+  `rect_cutout`, `end_slot`, and `open_ends` (an open tube, for shades). A `slot` (round-ended)
+  is also cut through a prism in the 3D model and drawn on the assembly views.
 - Materials are `board` (bought by length, packed onto boards), `sheet` (plywood) or
   `purchased` (left out of the cut list). Give wood a `density` and purchased items a `weight`
   so the stability check can count them.
