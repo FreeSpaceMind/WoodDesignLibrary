@@ -1,0 +1,287 @@
+"""2D shop drawings as SVG (ANSI B, 17 x 11 in, landscape).
+
+Views use third-angle projection with painter's-algorithm hidden-surface removal:
+parts are filled and drawn far-to-near, so nearer parts cover farther ones.
+"""
+from __future__ import annotations
+
+import datetime
+from html import escape
+
+from .bom import CutItem
+from .model import Design, Part, fmt_in
+
+DPI = 96
+SHEET_W, SHEET_H = 17 * DPI, 11 * DPI
+MARGIN = 0.4 * DPI
+NICE_SCALES = [1, 2, 3, 4, 6, 8, 10, 12, 16, 20, 24]
+INK = "#222"
+DIM = "#1d4f91"
+FONT = "font-family='Helvetica, Arial, sans-serif'"
+
+# view name -> (u axis, v axis, depth axis, nearer-is-larger?)
+VIEWS = {
+    "front": (0, 2, 1, False),   # looking from -Y; smaller Y is nearer
+    "right": (1, 2, 0, True),    # looking from +X
+    "top":   (0, 1, 2, True),    # looking down from +Z
+}
+
+
+class Svg:
+    def __init__(self, w=SHEET_W, h=SHEET_H):
+        self.w, self.h = w, h
+        self.items: list[str] = []
+        self.defs: list[str] = []
+        self._clip = 0
+
+    def add(self, s: str):
+        self.items.append(s)
+
+    def line(self, x1, y1, x2, y2, color=INK, width=1.0, dash=None):
+        d = f" stroke-dasharray='{dash}'" if dash else ""
+        self.add(f"<line x1='{x1:.2f}' y1='{y1:.2f}' x2='{x2:.2f}' y2='{y2:.2f}' stroke='{color}' stroke-width='{width}'{d}/>")
+
+    def rect(self, x, y, w, h, fill="none", stroke=INK, width=1.0, dash=None, extra=""):
+        d = f" stroke-dasharray='{dash}'" if dash else ""
+        self.add(f"<rect x='{x:.2f}' y='{y:.2f}' width='{w:.2f}' height='{h:.2f}' fill='{fill}' "
+                 f"stroke='{stroke}' stroke-width='{width}'{d} {extra}/>")
+
+    def text(self, x, y, s, size=11, anchor="start", color=INK, weight="normal", rotate=None):
+        r = f" transform='rotate({rotate} {x:.2f} {y:.2f})'" if rotate is not None else ""
+        self.add(f"<text x='{x:.2f}' y='{y:.2f}' font-size='{size}' text-anchor='{anchor}' fill='{color}' "
+                 f"font-weight='{weight}' {FONT}{r}>{escape(s)}</text>")
+
+    def clip(self, x, y, w, h) -> str:
+        self._clip += 1
+        cid = f"clip{self._clip}"
+        self.defs.append(f"<clipPath id='{cid}'><rect x='{x:.2f}' y='{y:.2f}' width='{w:.2f}' height='{h:.2f}'/></clipPath>")
+        return cid
+
+    def render(self) -> str:
+        return (f"<svg xmlns='http://www.w3.org/2000/svg' width='{self.w / DPI}in' height='{self.h / DPI}in' "
+                f"viewBox='0 0 {self.w} {self.h}'>"
+                "<defs><marker id='arr' viewBox='0 0 10 10' refX='10' refY='5' markerWidth='7' markerHeight='7' "
+                f"orient='auto-start-reverse'><path d='M0,1 L10,5 L0,9 z' fill='{DIM}'/></marker>{''.join(self.defs)}</defs>"
+                f"<rect width='100%' height='100%' fill='white'/>{''.join(self.items)}</svg>")
+
+    # --- dimensions -------------------------------------------------------
+    def dim_h(self, x1, x2, y_ref, y_dim, value, label=None):
+        """Horizontal dimension between x1 and x2; extension lines from y_ref to y_dim."""
+        ext = 4 if y_dim > y_ref else -4
+        self.line(x1, y_ref, x1, y_dim + ext, DIM, 0.6)
+        self.line(x2, y_ref, x2, y_dim + ext, DIM, 0.6)
+        self.add(f"<line x1='{x1:.2f}' y1='{y_dim:.2f}' x2='{x2:.2f}' y2='{y_dim:.2f}' stroke='{DIM}' "
+                 "stroke-width='0.8' marker-start='url(#arr)' marker-end='url(#arr)'/>")
+        self.text((x1 + x2) / 2, y_dim - 4, label or fmt_in(value), 11, "middle", DIM)
+
+    def dim_v(self, y1, y2, x_ref, x_dim, value, label=None):
+        ext = 4 if x_dim > x_ref else -4
+        self.line(x_ref, y1, x_dim + ext, y1, DIM, 0.6)
+        self.line(x_ref, y2, x_dim + ext, y2, DIM, 0.6)
+        self.add(f"<line x1='{x_dim:.2f}' y1='{y1:.2f}' x2='{x_dim:.2f}' y2='{y2:.2f}' stroke='{DIM}' "
+                 "stroke-width='0.8' marker-start='url(#arr)' marker-end='url(#arr)'/>")
+        self.text(x_dim - 5, (y1 + y2) / 2, label or fmt_in(value), 11, "middle", DIM, rotate=-90)
+
+
+def _lighten(hex_color: str, f: float = 0.35) -> str:
+    h = hex_color.lstrip("#")
+    r, g, b = (int(h[i:i + 2], 16) for i in (0, 2, 4))
+    r, g, b = (int(c + (255 - c) * f) for c in (r, g, b))
+    return f"#{r:02x}{g:02x}{b:02x}"
+
+
+def _draw_view(svg: Svg, design: Design, view: str, ox: float, oy: float, s: float, clip=None):
+    """Draw a projected view. (ox, oy) is the screen position of model (u=0, v=0)."""
+    ua, va, da, near_large = VIEWS[view]
+
+    def depth_key(p: Part):
+        lo, hi = p.bounds(da)
+        return hi if near_large else -lo
+
+    g = f"<g clip-path='url(#{clip})'>" if clip else "<g>"
+    svg.add(g)
+    purchased = []
+    for p in sorted(design.parts, key=depth_key):
+        mat = design.materials[p.material]
+        u0, u1 = p.bounds(ua)
+        v0, v1 = p.bounds(va)
+        x, y = ox + u0 * s, oy - v1 * s
+        w, h = (u1 - u0) * s, (v1 - v0) * s
+        if mat.kind == "purchased":
+            purchased.append((x, y, w, h))
+        else:
+            svg.rect(x, y, w, h, fill=_lighten(mat.color), stroke=INK, width=0.9)
+    for x, y, w, h in purchased:
+        svg.rect(x, y, w, h, stroke="#999", width=0.8, dash="6 3")
+    if view != "top":  # floor line
+        lo, hi = design.extent()
+        svg.line(ox + (lo[ua] - 2) * s, oy, ox + (hi[ua] + 2) * s, oy, INK, 1.4)
+    svg.add("</g>")
+
+
+def _view_size(design: Design, view: str):
+    ua, va, _, _ = VIEWS[view]
+    lo, hi = design.extent()
+    return hi[ua] - lo[ua], hi[va] - lo[va], lo[ua], lo[va]
+
+
+def _pick_scale(model_len: float, paper_len: float) -> int:
+    for n in NICE_SCALES:
+        if model_len / n <= paper_len / DPI:
+            return n
+    return NICE_SCALES[-1]
+
+
+def _title_block(svg: Svg, design: Design, sheet_name: str, n: int, total: int, scale_note: str):
+    w, h = 5.2 * DPI, 1.15 * DPI
+    x, y = SHEET_W - MARGIN - w, SHEET_H - MARGIN - h
+    svg.rect(x, y, w, h, stroke=INK, width=1.4)
+    svg.line(x, y + 0.45 * DPI, x + w, y + 0.45 * DPI)
+    svg.line(x + w * 0.6, y + 0.45 * DPI, x + w * 0.6, y + h)
+    svg.text(x + 10, y + 30, design.title, 20, weight="bold")
+    svg.text(x + 10, y + 0.45 * DPI + 22, sheet_name, 14, weight="bold")
+    svg.text(x + 10, y + 0.45 * DPI + 42, scale_note, 11)
+    svg.text(x + 10, y + 0.45 * DPI + 58, "Units: inches. Do not scale the drawing; use the dimensions.", 9, color="#555")
+    svg.text(x + w * 0.6 + 10, y + 0.45 * DPI + 22, f"Sheet {n} of {total}", 12)
+    svg.text(x + w * 0.6 + 10, y + 0.45 * DPI + 42, datetime.date.today().isoformat(), 11)
+    svg.rect(MARGIN / 2, MARGIN / 2, SHEET_W - MARGIN, SHEET_H - MARGIN, stroke=INK, width=1.6)
+
+
+def assembly_sheet(design: Design, total_sheets: int, details: list | None = None) -> str:
+    svg = Svg()
+    W, H, _, _ = _view_size(design, "front")
+    D, _, _, _ = _view_size(design, "right")
+    lo, hi = design.extent()
+
+    avail_h = SHEET_H - 2 * MARGIN - 1.3 * DPI
+    n = _pick_scale(H, avail_h)
+    s = DPI / n
+    base_y = MARGIN + 0.6 * DPI + H * s  # floor line on paper
+
+    # Front elevation, with height marks as ordinate dimensions on the left.
+    fx = MARGIN + 1.6 * DPI
+    _draw_view(svg, design, "front", fx - lo[0] * s, base_y + lo[2] * s, s)
+    svg.text(fx + W * s / 2, base_y + 0.75 * DPI, "FRONT", 12, "middle", weight="bold")
+    svg.dim_h(fx, fx + W * s, base_y + 4, base_y + 0.35 * DPI, W)
+    ord_x = fx - 0.35 * DPI
+    svg.line(ord_x, base_y, ord_x, base_y - H * s, DIM, 0.6)
+    for z, label in [(0, "0")] + list(design.height_marks):
+        y = base_y - z * s
+        svg.line(ord_x - 4, y, fx - 3, y, DIM, 0.6, dash="2 2")
+        svg.text(ord_x - 8, y + 4, f"{fmt_in(z)}" + (f"  {label}" if label != "0" else ""), 10, "end", DIM)
+
+    # Right side elevation.
+    rx = fx + W * s + 1.3 * DPI
+    _draw_view(svg, design, "right", rx - lo[1] * s, base_y + lo[2] * s, s)
+    svg.text(rx + D * s / 2, base_y + 0.75 * DPI, "RIGHT SIDE", 12, "middle", weight="bold")
+    svg.dim_h(rx, rx + D * s, base_y + 4, base_y + 0.35 * DPI, D)
+    svg.dim_v(base_y, base_y - H * s, rx + D * s + 3, rx + D * s + 0.45 * DPI, H)
+
+    # Top view at a larger scale.
+    tn = _pick_scale(max(W, D), 3.0 * DPI)
+    ts = DPI / tn
+    tx, ty = rx + D * s + 1.3 * DPI, MARGIN + 0.9 * DPI
+    _draw_view(svg, design, "top", tx - lo[0] * ts, ty + D * ts + lo[1] * ts, ts)
+    svg.text(tx + W * ts / 2, ty + D * ts + 0.75 * DPI, f"TOP  (1:{tn})", 12, "middle", weight="bold")
+    svg.dim_h(tx, tx + W * ts, ty + D * ts + 4, ty + D * ts + 0.35 * DPI, W)
+    svg.dim_v(ty + D * ts, ty, tx + W * ts + 3, tx + W * ts + 0.4 * DPI, D)
+    svg.text(tx + W * ts / 2, ty - 8, "BACK", 9, "middle", color="#666")
+
+    # Enlarged details, stacked in a column right of the top view.
+    # dict(title, view, box=(u0, u1, v0, v1), scale=n, dims=[(kind, a, b, ref, pos), ...])
+    # "v" dims span v=a..b with extension lines from u=ref to a dim line at u=pos; "h" likewise.
+    dx = tx + W * ts + 1.2 * DPI
+    dy = MARGIN + 0.6 * DPI
+    for det in details or []:
+        u0, u1, v0, v1 = det["box"]
+        dn = det.get("scale", 2)
+        ds = DPI / dn
+        bw, bh = (u1 - u0) * ds, (v1 - v0) * ds
+        X = lambda u: dx + (u - u0) * ds
+        Y = lambda v: dy + (v1 - v) * ds
+        cid = svg.clip(dx, dy, bw, bh)
+        _draw_view(svg, design, det["view"], X(0), Y(0), ds, clip=cid)
+        svg.rect(dx, dy, bw, bh, stroke="#999", width=0.8, dash="4 3")
+        for kind, a, b, ref, pos in det.get("dims", []):
+            if kind == "v":
+                svg.dim_v(Y(a), Y(b), X(ref), X(pos), b - a)
+            else:
+                svg.dim_h(X(a), X(b), Y(ref), Y(pos), b - a)
+        svg.text(dx + bw / 2, dy + bh + 0.32 * DPI, f"{det['title']}  (1:{dn})", 11, "middle", weight="bold")
+        dy += bh + 0.8 * DPI
+
+    _title_block(svg, design, "Assembly", 1, total_sheets, f"Front & side 1:{n}")
+    return svg.render()
+
+
+# ----------------------------------------------------------------- part sheets
+COLS, ROWS = 3, 3
+
+
+def parts_sheet_count(items: list[CutItem]) -> int:
+    return max(1, -(-len(items) // (COLS * ROWS)))
+
+
+def _part_cell(svg: Svg, design: Design, c: CutItem, x0: float, y0: float, cw: float, ch: float):
+    mat = design.materials[c.material]
+    svg.text(x0, y0 + 16, f"{c.letter}", 18, weight="bold")
+    svg.text(x0 + 26, y0 + 16, f"{c.name}  x{c.qty}", 13, weight="bold")
+    svg.text(x0 + 26, y0 + 31, f"{fmt_in(c.t)} thick, {mat.description}", 10, color="#444")
+    note_y = y0 + 44
+    if c.cut_extra:
+        svg.text(x0 + 26, note_y, f"Cut {fmt_in(c.l + c.cut_extra)} long, trim to {fmt_in(c.l)}", 10, color="#a33")
+        note_y += 13
+
+    left, right = x0 + 0.45 * DPI, x0 + cw - 0.55 * DPI
+    top, bottom = note_y + 0.4 * DPI, y0 + ch - 0.6 * DPI
+    s = min((right - left) / c.l, (bottom - top) / c.w)
+    pw, ph = c.l * s, c.w * s
+    px, py = left, top
+
+    # Outline, including corner notches if any.
+    notch = next((f for f in c.features if f["type"] == "corner_notch"), None)
+    fill = _lighten(mat.color)
+    if notch:
+        a, b = notch["size"]
+        a, b = a * s, b * s
+        pts = [(px + a, py), (px + pw - a, py), (px + pw - a, py + b), (px + pw, py + b),
+               (px + pw, py + ph - b), (px + pw - a, py + ph - b), (px + pw - a, py + ph),
+               (px + a, py + ph), (px + a, py + ph - b), (px, py + ph - b), (px, py + b), (px + a, py + b)]
+        svg.add(f"<polygon points='{' '.join(f'{x:.2f},{y:.2f}' for x, y in pts)}' fill='{fill}' stroke='{INK}'/>")
+        svg.dim_h(px + pw - a, px + pw, py + b, py - 0.2 * DPI, notch["size"][0])
+        svg.dim_v(py, py + b, px + a, px - 0.2 * DPI, notch["size"][1])
+        svg.text(px + pw / 2, py + ph / 2, f"notch 4 corners", 10, "middle", "#666")
+    else:
+        svg.rect(px, py, pw, ph, fill=fill)
+
+    for f in c.features:
+        if f["type"] == "hole":
+            u, v = f["at"]
+            cx, cy = px + u * s, py + ph - v * s
+            r = max(f["d"] / 2 * s, 2)
+            svg.add(f"<circle cx='{cx:.2f}' cy='{cy:.2f}' r='{r:.2f}' fill='white' stroke='{INK}'/>")
+            svg.line(cx + r, cy - r, cx + 22, cy - 22, DIM, 0.6)
+            svg.text(cx + 24, cy - 24, f.get("label", f"{fmt_in(f['d'])} hole"), 10, color=DIM)
+            svg.dim_h(px, cx, py, py - 0.22 * DPI, u)
+
+    svg.dim_h(px, px + pw, py + ph, py + ph + 0.3 * DPI, c.l)
+    svg.dim_v(py, py + ph, px + pw, px + pw + 0.3 * DPI, c.w)
+    if c.notes:
+        svg.text(x0, y0 + ch - 6, c.notes[:110], 9, color="#555")
+
+
+def parts_sheets(design: Design, items: list[CutItem], first_sheet_no: int, total: int) -> list[str]:
+    per = COLS * ROWS
+    out = []
+    for k in range(parts_sheet_count(items)):
+        svg = Svg()
+        cw = (SHEET_W - 2 * MARGIN) / COLS
+        ch = (SHEET_H - 2 * MARGIN - 1.3 * DPI) / ROWS
+        for i, c in enumerate(items[k * per:(k + 1) * per]):
+            col, row = i % COLS, i // COLS
+            x0, y0 = MARGIN + col * cw, MARGIN + row * ch
+            svg.rect(x0 - 6, y0 - 4, cw - 8, ch - 8, stroke="#ddd", width=0.6)
+            _part_cell(svg, design, c, x0 + 4, y0 + 4, cw - 20, ch - 16)
+        _title_block(svg, design, "Parts", first_sheet_no + k, total, "Parts not to a common scale")
+        out.append(svg.render())
+    return out
