@@ -271,6 +271,7 @@ def _part_cell(svg: Svg, design: Design, c: CutItem, x0: float, y0: float, cw: f
 
     left, right = x0 + 0.45 * DPI, x0 + cw - 0.55 * DPI
     stacked = sum(1 for f in c.features if f["type"] in ("hole", "hole_row", "rect_cutout", "end_slot", "slot", "dado", "holes", "radius"))
+    stacked += sum(len(f["at"]) - 1 for f in c.features if f["type"] == "notch")
     top, bottom = note_y + (0.3 + 0.2 * max(stacked, 1)) * DPI, y0 + ch - 0.6 * DPI
     s = min((right - left) / c.l, (bottom - top) / c.w)
     pw, ph = c.l * s, c.w * s
@@ -373,6 +374,22 @@ def _part_cell(svg: Svg, design: Design, c: CutItem, x0: float, y0: float, cw: f
             svg.text(px + 2, py - 0.08 * DPI - 13 * above, f.get("label", f"{len(f['at'])} dados {fmt_in(f['w'])} wide x "
                      f"{fmt_in(f['depth'])} deep; positions to the lower edge"), 9, color=DIM)
             above += 1
+        elif t == "notch":
+            # Notches cut into one long edge ("top" = v at the width, "bottom" = v 0), e.g. cross-laps.
+            w, dep, top_edge = f["w"], f["depth"], f.get("edge", "top") == "top"
+            for u in f["at"]:
+                y = py if top_edge else py + ph - dep * s
+                svg.rect(px + u * s, y, w * s, dep * s, fill="white", stroke=INK, width=0.9)
+            for k, u in enumerate(f["at"]):
+                svg.dim_h(px, px + u * s, py, py - (0.22 + 0.2 * (above + k)) * DPI, u)
+            u0 = f["at"][-1]
+            svg.dim_h(px + u0 * s, px + (u0 + w) * s, py, py - (0.22 + 0.2 * above) * DPI, w)
+            ya, yb = (py, py + dep * s) if top_edge else (py + ph - dep * s, py + ph)
+            svg.dim_v(ya, yb, px, px - 0.25 * DPI, dep)
+            ly = py + ph + (0.5 + 0.15 * above) * DPI
+            svg.text(px + pw / 2, ly, f.get("label", f"{len(f['at'])} notches {fmt_in(w)} x {fmt_in(dep)} deep, "
+                     f"from the {'top' if top_edge else 'bottom'}"), 9, "middle", DIM)
+            above += len(f["at"])
         elif t == "holes":
             # Several holes; each position is written beside it.
             for u, v in f["at"]:
