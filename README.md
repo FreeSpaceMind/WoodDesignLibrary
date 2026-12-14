@@ -12,16 +12,6 @@ woodplan turns it into everything you need before cutting wood.
 | `sheet2-parts.svg` … | Every unique part, dimensioned, with notches, holes, slots and cutouts |
 | `cutlist.csv` | Cut list for a spreadsheet or cut-optimizer app |
 
-## Online library
-
-Every push to `main` rebuilds all designs and publishes the library with GitHub Pages
-(`.github/workflows/pages.yml`). The home page is the library; each design's folder also has
-its `project.html`, `plan.md`, SVG sheets and `cutlist.csv`.
-
-One-time setup: repo **Settings → Pages → Build and deployment → Source: GitHub Actions**.
-A Pages site is public even when the repository is private, and Pages on a private
-repository needs a paid GitHub plan.
-
 ## Usage
 
 ```bash
