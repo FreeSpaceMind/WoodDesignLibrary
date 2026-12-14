@@ -68,7 +68,7 @@ for (const p of model.parts) {
 const center = bounds.getCenter(new THREE.Vector3());
 const size = bounds.getSize(new THREE.Vector3());
 controls.target.copy(center);
-const dist = Math.max(size.x, size.y, size.z) * 1.9;
+const dist = Math.max(size.x, size.y, size.z) * 2.2;
 camera.position.set(center.x + dist * 0.55, center.y + dist * 0.25, center.z + dist * 0.8);
 
 function resize() {

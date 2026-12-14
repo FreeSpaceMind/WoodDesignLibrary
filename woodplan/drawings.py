@@ -190,13 +190,20 @@ def assembly_sheet(design: Design, total_sheets: int, details: list | None = Non
     # Enlarged details, stacked in a column right of the top view.
     # dict(title, view, box=(u0, u1, v0, v1), scale=n, dims=[(kind, a, b, ref, pos), ...])
     # "v" dims span v=a..b with extension lines from u=ref to a dim line at u=pos; "h" likewise.
-    dx = tx + W * ts + 1.2 * DPI
-    dy = MARGIN + 0.6 * DPI
-    for det in details or []:
+    # If they don't fit there, they flow in rows below the top view instead.
+    details = details or []
+    sizes = [((d["box"][1] - d["box"][0]) * DPI / d.get("scale", 2),
+              (d["box"][3] - d["box"][2]) * DPI / d.get("scale", 2)) for d in details]
+    column_x = tx + W * ts + 1.2 * DPI
+    in_column = all(column_x + bw <= SHEET_W - MARGIN for bw, _ in sizes)
+    dx, dy = (column_x, MARGIN + 0.6 * DPI) if in_column else (tx, ty + D * ts + 1.2 * DPI)
+    row_h = 0.0
+    for det, (bw, bh) in zip(details, sizes):
         u0, u1, v0, v1 = det["box"]
         dn = det.get("scale", 2)
         ds = DPI / dn
-        bw, bh = (u1 - u0) * ds, (v1 - v0) * ds
+        if not in_column and dx + bw > SHEET_W - MARGIN:
+            dx, dy, row_h = tx, dy + row_h + 0.9 * DPI, 0.0
         X = lambda u: dx + (u - u0) * ds
         Y = lambda v: dy + (v1 - v) * ds
         cid = svg.clip(dx, dy, bw, bh)
@@ -208,7 +215,11 @@ def assembly_sheet(design: Design, total_sheets: int, details: list | None = Non
             else:
                 svg.dim_h(X(a), X(b), Y(ref), Y(pos), b - a)
         svg.text(dx + bw / 2, dy + bh + 0.32 * DPI, f"{det['title']}  (1:{dn})", 11, "middle", weight="bold")
-        dy += bh + 0.8 * DPI
+        if in_column:
+            dy += bh + 0.8 * DPI
+        else:
+            dx += bw + 1.0 * DPI
+            row_h = max(row_h, bh)
 
     _title_block(svg, design, "Assembly", 1, total_sheets, f"Front & side 1:{n}")
     return svg.render()
@@ -254,15 +265,34 @@ def _part_cell(svg: Svg, design: Design, c: CutItem, x0: float, y0: float, cw: f
     else:
         svg.rect(px, py, pw, ph, fill=fill)
 
+    above = 0  # stacks dimension lines above the part so they don't overlap
+    circle = lambda cx, cy, d: svg.add(f"<circle cx='{cx:.2f}' cy='{cy:.2f}' r='{max(d / 2 * s, 2):.2f}' "
+                                       f"fill='white' stroke='{INK}'/>")
     for f in c.features:
-        if f["type"] == "hole":
+        t = f["type"]
+        if t in ("hole", "hole_row"):
             u, v = f["at"]
+            pitch, count = f.get("pitch", 0), f.get("count", 1)
+            for i in range(count):
+                circle(px + (u + i * pitch) * s, py + ph - v * s, f["d"])
             cx, cy = px + u * s, py + ph - v * s
-            r = max(f["d"] / 2 * s, 2)
-            svg.add(f"<circle cx='{cx:.2f}' cy='{cy:.2f}' r='{r:.2f}' fill='white' stroke='{INK}'/>")
-            svg.line(cx + r, cy - r, cx + 22, cy - 22, DIM, 0.6)
-            svg.text(cx + 24, cy - 24, f.get("label", f"{fmt_in(f['d'])} hole"), 10, color=DIM)
-            svg.dim_h(px, cx, py, py - 0.22 * DPI, u)
+            label = f.get("label", f"{fmt_in(f['d'])} hole")
+            if count > 1:
+                label = f"{count}x {label}, {fmt_in(pitch)} apart"
+            ly = py + ph + (0.5 + 0.15 * above) * DPI   # below the overall-length dimension
+            svg.line(cx, cy, cx + 10, ly - 3, DIM, 0.6)
+            svg.text(cx + 12, ly, label, 9, color=DIM)
+            svg.dim_h(px, cx, py, py - (0.22 + 0.2 * above) * DPI, u)
+            above += 1
+        elif t == "rect_cutout":
+            u, v, w, h = f["at"] + f["size"]
+            svg.rect(px + u * s, py + ph - (v + h) * s, w * s, h * s, fill="white")
+            svg.text(px + (u + w / 2) * s, py + ph - (v + h / 2) * s + 4, f.get("label", "cut out"), 9, "middle", "#666")
+            svg.dim_h(px + u * s, px + (u + w) * s, py + ph - (v + h) * s, py - (0.22 + 0.2 * above) * DPI, w)
+            svg.dim_h(px, px + u * s, py + ph - (v + h) * s, py - (0.22 + 0.2 * above) * DPI, u)
+            svg.dim_v(py + ph - (v + h) * s, py + ph - v * s, px + (u + w) * s, px + pw + 0.6 * DPI, h)
+            svg.dim_v(py + ph - v * s, py + ph, px + (u + w) * s, px + pw + 0.6 * DPI, v)
+            above += 1
 
     svg.dim_h(px, px + pw, py + ph, py + ph + 0.3 * DPI, c.l)
     svg.dim_v(py, py + ph, px + pw, px + pw + 0.3 * DPI, c.w)

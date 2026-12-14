@@ -53,24 +53,25 @@ def cut_list(design: Design) -> list[CutItem]:
     return ordered
 
 
-def _first_fit(pieces: list[float], stock_lengths: tuple) -> list[tuple[float, list[float]]]:
-    """First-fit-decreasing 1D packing. Returns [(board_length, [piece lengths])]."""
-    boards: list[tuple[float, list[float]]] = []
+def _first_fit(pieces: list[tuple[float, str]], stock_lengths: tuple) -> list[tuple[float, list[tuple[float, str]]]]:
+    """First-fit-decreasing 1D packing of (length, letter) pieces. Returns [(board_length, [pieces])]."""
+    boards: list[tuple[float, list]] = []
     longest = max(stock_lengths)
-    for L in sorted(pieces, reverse=True):
+    for piece in sorted(pieces, reverse=True):
+        L = piece[0]
         if L > longest:
             raise ValueError(f"piece {fmt_in(L)} is longer than the longest stock board {fmt_in(longest)}")
         for i, (bl, cuts) in enumerate(boards):
-            used = sum(cuts) + KERF * len(cuts)
+            used = sum(c[0] for c in cuts) + KERF * len(cuts)
             if used + L <= bl:
-                cuts.append(L)
+                cuts.append(piece)
                 break
         else:
-            boards.append((longest, [L]))
+            boards.append((longest, [piece]))
     # Shrink each board to the shortest stock length that still holds its cuts.
     out = []
     for bl, cuts in boards:
-        need = sum(cuts) + KERF * (len(cuts) - 1)
+        need = sum(c[0] for c in cuts) + KERF * (len(cuts) - 1)
         fit = min((s for s in stock_lengths if s >= need), default=bl)
         out.append((fit, cuts))
     return out
@@ -99,7 +100,7 @@ def buy_list(design: Design, items: list[CutItem]) -> list[dict]:
         if not mine:
             continue
         if mat.kind == "board":
-            pieces = [c.l + c.cut_extra for c in mine for _ in range(c.qty)]
+            pieces = [(c.l + c.cut_extra, c.letter) for c in mine for _ in range(c.qty)]
             boards = _first_fit(pieces, mat.lengths)
             rips = [c.letter for c in mine if mat.width and c.w < mat.width - 1e-6]
             counts: dict[float, int] = {}
@@ -150,16 +151,13 @@ def cut_list_md(items: list[CutItem], design: Design) -> str:
 
 def buy_list_md(buys: list[dict], items: list[CutItem]) -> str:
     lines = []
-    by_len = {}
-    for c in items:
-        by_len.setdefault((c.material, round((c.l + c.cut_extra) * 64)), c.letter)
     for b in buys:
         m = b["material"]
         lines.append(f"- **{m.description}**: {b['summary']}" + (f"  \n  {b['note']}" if b["note"] else ""))
         if b["layout"]:
             for i, (bl, cuts) in enumerate(b["layout"], 1):
-                labels = [f"{by_len.get((m.key, round(c * 64)), '?')} {fmt_in(c)}" for c in cuts]
-                waste = bl - sum(cuts) - KERF * (len(cuts) - 1)
+                labels = [f"{letter} {fmt_in(L)}" for L, letter in cuts]
+                waste = bl - sum(L for L, _ in cuts) - KERF * (len(cuts) - 1)
                 lines.append(f"  - Board {i} ({fmt_ft_in(bl)}): " + " | ".join(labels) + f"  (offcut {fmt_in(waste)})")
     lines.append("\nBuy at least one extra board of each stock for defects, test cuts and mistakes.")
     return "\n".join(lines)
