@@ -5,7 +5,8 @@ woodplan turns it into everything you need before cutting wood.
 
 | Output | What it is |
 |---|---|
-| `project.html` | **Open this one.** Self-contained page with tabs: 3D model (orbit, click parts, hide groups, try stains), BOM & tools, drawings, instructions. Prints as a plan. |
+| `build/library.html` | **Open this one.** Every design in one self-contained page: a searchable grid of cards, each opening to tabs for the 3D model, BOM & tools, drawings and instructions. Written by `build --all`. |
+| `project.html` | The same page for a single design. Prints as a plan. |
 | `plan.md` | The same plan as Markdown: parameters, cut list, shopping list with board-by-board layout, hardware and supplies, tools, build steps, finish, weight and stability, notes |
 | `sheet1-assembly.svg` | Front, side and top views with dimensions, plus enlarged details |
 | `sheet2-parts.svg` … | Every unique part, dimensioned, with notches, holes, slots and cutouts |
@@ -41,6 +42,14 @@ automatically. A design module defines:
 - a docstring whose first line is the description shown by `list`
 
 A design file outside the library also works: `python3 -m woodplan build path/to/design.py`.
+
+## Stains in the 3D view
+
+Pick a preset from the list or the swatches, then adjust its colour and strength. Edits to a
+preset are remembered (with a Reset button); "Save as my stain…" keeps a named copy, which
+can be deleted. Saved stains live in the browser's local storage, so they persist between
+visits on the same computer and browser. The stain in the shopping list is the one passed
+to `--stain` at build time.
 
 ## Modelling
 

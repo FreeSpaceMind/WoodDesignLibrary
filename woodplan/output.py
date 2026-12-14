@@ -1,9 +1,10 @@
-"""Write every output for a design into a folder.
+"""Write every output for a design into a folder, and the library page.
 
-project.html is the one file to open: a self-contained page with tabs for the
-3D model (with stain preview), the BOM, the drawings and the instructions.
-plan.md, the SVG sheets and cutlist.csv carry the same content for printing or
-other tools.
+library.html (from `build --all`) holds every design: a browsable grid of cards,
+each opening to tabs for the 3D model, BOM & tools, drawings and instructions,
+with a stain editor in the 3D view. project.html is the same page with just one
+design. plan.md, the SVG sheets and cutlist.csv carry the same content for
+printing or other tools.
 """
 from __future__ import annotations
 
@@ -125,7 +126,8 @@ def _instructions_html(p: Plan) -> str:
     return "".join(html)
 
 
-def project_html(p: Plan) -> str:
+def design_payload(design_id: str, p: Plan) -> dict:
+    """Everything the page needs for one design."""
     d = p.d
     letters = {id(inst): c.letter for c in p.items for inst in c.instances}
     parts = []
@@ -140,99 +142,296 @@ def project_html(p: Plan) -> str:
             "open": any(f.get("type") == "open_ends" for f in part.features),
             "color": m.color, "opacity": m.opacity, "glow": m.glow, "stainable": m.takes_stain, "group": part.group,
         })
-    stains = [{"name": s.name, "color": s.color, "strength": s.strength} for s in finishes.STAINS.values()]
-    model = {"parts": parts, "stains": stains, "stain": finishes.stain(d.stain).name}
-    groups = sorted({x.group for x in d.parts})
-    toggles = "".join(f"<label><input type='checkbox' data-group='{g}' checked> {escape(g)}</label>" for g in groups)
+
     def unique_ids(svg, k):  # several SVGs share one page, so their marker/clip ids must not collide
-        return re.sub(r"(id='|url\(#)(arr|clip\d+)", lambda m: f"{m.group(1)}s{k}{m.group(2)}", svg)
-    sheets = "".join(f"<figure>{unique_ids(svg, k)}<figcaption><a download='{name}' href='{name}'>{name}</a></figcaption></figure>"
+        return re.sub(r"(id='|url\(#)(arr|clip\d+)", lambda mm: f"{mm.group(1)}{design_id}s{k}{mm.group(2)}", svg)
+    sheets = "".join(f"<figure>{unique_ids(svg, k)}<figcaption>{name}</figcaption></figure>"
                      for k, (name, svg) in enumerate(p.sheets.items()))
+    return {
+        "id": design_id, "title": d.title, "description": d.description, "size": p.size,
+        "weight": round(p.stab.weight), "species": d.species or "", "nparts": sum(c.qty for c in p.items),
+        "stain": finishes.stain(d.stain).name,
+        "thumb": re.sub(r"<defs>.*?</defs>", "", drawings.thumbnail(d)),
+        "groups": sorted({x.group for x in d.parts}),
+        "model": {"parts": parts},
+        "bom": f"<p>{_inline(d.description)}</p>" + _bom_html(p),
+        "drawings": sheets,
+        "instructions": _instructions_html(p),
+    }
+
+
+PAGE_CSS = """
+  :root { --ink:#2b241c; --muted:#7a6f63; --line:#e3ddd3; --accent:#8a5a2b; --bg:#f4f1ec; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; font: 14px/1.5 system-ui, -apple-system, sans-serif; color: var(--ink); background: #fff; }
+  header { display: flex; align-items: center; gap: 18px; padding: 10px 18px; border-bottom: 1px solid var(--line); background: #fff;
+           position: sticky; top: 0; z-index: 5; flex-wrap: wrap; min-height: 54px; }
+  header h1 { font-size: 17px; margin: 0; }
+  header .meta { color: var(--muted); font-size: 13px; }
+  button, select, input { font: inherit; }
+  .btn { border: 1px solid var(--line); background: #fff; padding: 6px 14px; border-radius: 6px; cursor: pointer; }
+  .btn.on { background: var(--ink); color: #fff; border-color: var(--ink); }
+  .btn.small { padding: 2px 8px; font-size: 12px; }
+  nav { display: flex; gap: 4px; margin-left: auto; }
+  #home { max-width: 1200px; margin: 0 auto; padding: 24px; }
+  #home h2 { border: none; margin: 4px 0 4px; font-size: 22px; }
+  .search { margin: 10px 0 20px; padding: 8px 12px; width: 320px; max-width: 100%; border: 1px solid var(--line); border-radius: 6px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 18px; }
+  .card { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; cursor: pointer; background: #fff;
+          transition: box-shadow .15s, transform .15s; }
+  .card:hover { box-shadow: 0 4px 14px rgba(0,0,0,.12); transform: translateY(-2px); }
+  .card .thumb { background: #faf8f4; display: flex; justify-content: center; padding: 8px; }
+  .card .thumb svg { width: 100%; max-width: 240px; height: auto; }
+  .card .body { padding: 10px 14px 14px; }
+  .card h3 { margin: 0 0 4px; font-size: 15px; }
+  .card p { margin: 0 0 8px; font-size: 13px; color: #4b4339; }
+  .card .facts { font-size: 12px; color: var(--muted); }
+  section.tab { display: none; } section.tab.on { display: block; }
+  #tab-3d { position: fixed; top: 54px; left: 0; right: 0; bottom: 0; } #tab-3d.on { display: block; }
+  #view { position: absolute; inset: 0; background: var(--bg); }
+  .panel { position: absolute; background: rgba(255,255,255,.93); border-radius: 8px; padding: 10px 14px; box-shadow: 0 1px 4px rgba(0,0,0,.15); }
+  #controls { top: 12px; left: 12px; width: 300px; }
+  #controls .row { display: flex; align-items: center; gap: 8px; margin: 6px 0; flex-wrap: wrap; }
+  #controls label { font-size: 13px; }
+  #controls input[type=range] { flex: 1; }
+  #controls input[type=color] { width: 44px; height: 28px; padding: 0; border: 1px solid var(--line); border-radius: 4px; }
+  .swatches { display: flex; gap: 4px; flex-wrap: wrap; margin: 4px 0 2px; }
+  .swatches span { width: 20px; height: 20px; border-radius: 4px; border: 1px solid rgba(0,0,0,.2); cursor: pointer; }
+  .swatches span.on { outline: 2px solid var(--ink); outline-offset: 1px; }
+  #info { bottom: 12px; left: 12px; min-width: 220px; } #info span { color: var(--muted); font-size: 12px; }
+  .doc { max-width: 1100px; margin: 0 auto; padding: 8px 24px 60px; }
+  h2 { font-size: 18px; margin: 28px 0 10px; border-bottom: 2px solid var(--ink); padding-bottom: 4px; }
+  h3 { font-size: 15px; margin: 20px 0 8px; }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { background: #faf8f4; } td.n, th.n { text-align: right; }
+  .muted { color: var(--muted); font-size: 12px; }
+  ul.buy { padding-left: 18px; } ul.buy li { margin-bottom: 10px; }
+  .board { display: flex; align-items: center; gap: 8px; margin: 3px 0; } .board em { width: 28px; color: var(--muted); font-size: 12px; }
+  .bar { flex: 1; display: flex; gap: 2px; background: repeating-linear-gradient(45deg,#eee,#eee 4px,#f8f8f8 4px,#f8f8f8 8px);
+         border: 1px solid #ccc; height: 22px; border-radius: 3px; overflow: hidden; }
+  .bar span { background: #e6c999; border-right: 1px solid #a07a46; font-size: 11px; line-height: 20px; padding-left: 4px;
+              white-space: nowrap; overflow: hidden; }
+  ol.steps li { margin-bottom: 10px; }
+  figure { margin: 18px 0 30px; } figure svg { width: 100%; height: auto; border: 1px solid var(--line); }
+  figcaption { font-size: 12px; color: var(--muted); }
+  code { background: #f3efe8; padding: 1px 4px; border-radius: 3px; }
+  .hidden { display: none !important; }
+  @media print {
+    header nav, header .btn, #tab-3d, #home { display: none !important; }
+    section.tab { display: block !important; } header { position: static; }
+    figure { page-break-before: always; } figure svg { border: none; }
+  }
+"""
+
+PAGE_JS = r"""
+const LIB = window.WOODPLAN_LIBRARY;
+const PRESETS = window.WOODPLAN_STAINS;
+const $ = (s) => document.querySelector(s);
+const single = LIB.length === 1;
+let current = null;
+
+// ---------------------------------------------------------------- stains
+// Presets can be edited in place (edits are remembered); custom stains can be saved and deleted.
+const store = {
+  get(k, d) { try { return JSON.parse(localStorage.getItem('woodplan.' + k)) ?? d; } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem('woodplan.' + k, JSON.stringify(v)); } catch (e) {} },
+};
+let custom = store.get('customStains', []);
+let edits = store.get('presetEdits', {});
+const stainList = () => [
+  ...PRESETS.map((s) => ({ ...s, ...(edits[s.name] || {}), preset: true, edited: !!edits[s.name] })),
+  ...custom.map((s) => ({ ...s, custom: true })),
+];
+const findStain = (name) => stainList().find((s) => s.name === name) || stainList()[0];
+let stainName = null;
+
+function renderStainUI() {
+  const sel = $('#stain');
+  sel.innerHTML = '';
+  const g1 = document.createElement('optgroup'); g1.label = 'Presets';
+  const g2 = document.createElement('optgroup'); g2.label = 'My stains';
+  for (const s of stainList()) (s.custom ? g2 : g1).appendChild(new Option(s.name + (s.edited ? ' (edited)' : ''), s.name));
+  sel.appendChild(g1);
+  if (custom.length) sel.appendChild(g2);
+  sel.value = stainName;
+  const sw = $('#swatches');
+  sw.innerHTML = '';
+  for (const s of stainList()) {
+    const span = document.createElement('span');
+    span.title = s.name;
+    span.style.background = s.color || 'repeating-linear-gradient(45deg,#fff,#fff 3px,#ddd 3px,#ddd 6px)';
+    span.className = s.name === stainName ? 'on' : '';
+    span.onclick = () => selectStain(s.name);
+    sw.appendChild(span);
+  }
+  const s = findStain(stainName);
+  $('#stain-color').value = s.color || '#c49a5c';
+  $('#stain-color').disabled = !s.color && !s.custom;
+  $('#stain-strength').value = Math.round((s.strength || 0) * 100);
+  $('#stain-strength-val').textContent = Math.round((s.strength || 0) * 100) + '%';
+  $('#stain-reset').classList.toggle('hidden', !s.edited);
+  $('#stain-delete').classList.toggle('hidden', !s.custom);
+  $('#stain-note').textContent = s.notes || '';
+}
+function applyStain() {
+  const s = findStain(stainName);
+  window.woodplan.setStain(s.color ? { color: s.color, strength: s.strength } : null);
+}
+function selectStain(name) { stainName = name; renderStainUI(); applyStain(); }
+function editStain(changes) {
+  const s = findStain(stainName);
+  if (s.custom) {
+    custom = custom.map((c) => (c.name === s.name ? { ...c, ...changes } : c));
+    store.set('customStains', custom);
+  } else {
+    edits[s.name] = { ...(edits[s.name] || {}), color: s.color || '#c49a5c', strength: s.strength, ...changes };
+    store.set('presetEdits', edits);
+  }
+  renderStainUI(); applyStain();
+}
+function setupStainUI() {
+  $('#stain').onchange = (e) => selectStain(e.target.value);
+  $('#stain-color').oninput = (e) => editStain({ color: e.target.value, strength: Math.max(findStain(stainName).strength, 0.3) });
+  $('#stain-strength').oninput = (e) => editStain({ strength: e.target.value / 100 });
+  $('#stain-reset').onclick = () => { delete edits[stainName]; store.set('presetEdits', edits); renderStainUI(); applyStain(); };
+  $('#stain-delete').onclick = () => {
+    custom = custom.filter((c) => c.name !== stainName); store.set('customStains', custom);
+    selectStain(PRESETS[0].name);
+  };
+  $('#stain-save').onclick = () => {
+    const s = findStain(stainName);
+    const name = (prompt('Name for this stain:', s.custom ? s.name : s.name + ' custom') || '').trim();
+    if (!name) return;
+    if (PRESETS.some((p) => p.name === name)) { alert('That name is a preset. Pick another.'); return; }
+    custom = custom.filter((c) => c.name !== name).concat([{ name, color: s.color || '#c49a5c', strength: s.strength || 0.5 }]);
+    store.set('customStains', custom);
+    if (s.preset && s.edited) { delete edits[s.name]; store.set('presetEdits', edits); }  // the copy keeps the edit
+    selectStain(name);
+  };
+}
+
+// ------------------------------------------------------------- library
+function renderHome(filter = '') {
+  const f = filter.toLowerCase();
+  $('#grid').innerHTML = LIB.filter((d) => (d.title + ' ' + d.description + ' ' + d.species).toLowerCase().includes(f))
+    .map((d) => `<div class="card" data-id="${d.id}"><div class="thumb">${d.thumb}</div><div class="body">
+      <h3>${d.title}</h3><p>${d.description}</p>
+      <div class="facts">${d.size} · ~${d.weight} lb · ${d.nparts} parts${d.species ? ' · ' + d.species : ''}</div></div></div>`).join('')
+    || '<p class="muted">No designs match.</p>';
+  for (const c of document.querySelectorAll('.card')) c.onclick = () => go(c.dataset.id, '3d');
+}
+
+function showDesign(d, tab) {
+  if (!current || current.id !== d.id) {
+    current = d;
+    $('#title').textContent = d.title;
+    $('#meta').textContent = `${d.size} (W x D x H) · about ${d.weight} lb`;
+    $('#bom').innerHTML = d.bom;
+    $('#drawings').innerHTML = d.drawings;
+    $('#instructions').innerHTML = d.instructions;
+    $('#groups').innerHTML = d.groups.map((g) => `<label><input type="checkbox" data-group="${g}" checked> ${g}</label>`).join(' ');
+    for (const box of document.querySelectorAll('#groups input'))
+      box.onchange = () => window.woodplan.setGroupVisible(box.dataset.group, box.checked);
+    if (stainName === null) stainName = d.stain;
+    window.woodplan.load(d.model);
+    renderStainUI(); applyStain();
+  }
+  $('#home').classList.add('hidden');
+  $('#lib-btn').classList.toggle('hidden', single);
+  $('#design-nav').classList.remove('hidden');
+  $('#meta').classList.remove('hidden');
+  for (const b of document.querySelectorAll('#design-nav button')) b.classList.toggle('on', b.dataset.tab === tab);
+  for (const s of document.querySelectorAll('section.tab')) s.classList.toggle('on', s.id === 'tab-' + tab);
+  window.woodplan.resize();
+  if (tab !== '3d') window.scrollTo(0, 0);
+}
+
+function route() {
+  const h = new URLSearchParams(location.hash.slice(1));
+  const d = LIB.find((x) => x.id === h.get('design')) || (single ? LIB[0] : null);
+  if (d) return showDesign(d, h.get('tab') || '3d');
+  current = null;
+  $('#title').textContent = 'Design Library';
+  $('#home').classList.remove('hidden');
+  $('#lib-btn').classList.add('hidden');
+  $('#design-nav').classList.add('hidden');
+  $('#meta').classList.add('hidden');
+  for (const s of document.querySelectorAll('section.tab')) s.classList.remove('on');
+}
+function go(id, tab) { location.hash = id ? `design=${id}&tab=${tab}` : ''; }
+
+function start() {
+  setupStainUI();
+  renderHome();
+  $('#search').oninput = (e) => renderHome(e.target.value);
+  $('#lib-btn').onclick = () => go(null);
+  for (const b of document.querySelectorAll('#design-nav button')) b.onclick = () => go(current.id, b.dataset.tab);
+  window.addEventListener('hashchange', route);
+  route();
+}
+if (window.woodplan) start(); else window.addEventListener('woodplan-ready', start);
+"""
+
+
+def site_html(payloads: list[dict], title: str = "Design Library") -> str:
+    stains = [{"name": s.name, "color": s.color, "strength": s.strength, "notes": s.notes} for s in finishes.STAINS.values()]
     bundle = (ASSETS / "viewer.bundle.js").read_text()
+    lib = json.dumps(payloads).replace("</", "<\\/")
     return f"""<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{escape(d.title)}</title>
-<style>
-  :root {{ --ink:#2b241c; --muted:#7a6f63; --line:#e3ddd3; --accent:#8a5a2b; --bg:#f4f1ec; }}
-  * {{ box-sizing: border-box; }}
-  html, body {{ margin: 0; height: 100%; font: 14px/1.5 system-ui, -apple-system, sans-serif; color: var(--ink); background: #fff; }}
-  header {{ display: flex; align-items: center; gap: 24px; padding: 10px 18px; border-bottom: 1px solid var(--line); background: #fff;
-           position: sticky; top: 0; z-index: 5; flex-wrap: wrap; }}
-  header h1 {{ font-size: 17px; margin: 0; }}
-  header .meta {{ color: var(--muted); font-size: 13px; }}
-  nav {{ display: flex; gap: 4px; margin-left: auto; }}
-  nav button {{ border: 1px solid var(--line); background: #fff; padding: 6px 14px; border-radius: 6px; cursor: pointer; font: inherit; }}
-  nav button.on {{ background: var(--ink); color: #fff; border-color: var(--ink); }}
-  section {{ display: none; }} section.on {{ display: block; }}
-  #tab-3d {{ position: fixed; top: 54px; left: 0; right: 0; bottom: 0; }} #tab-3d.on {{ display: block; }}
-  #view {{ position: absolute; inset: 0; background: var(--bg); }}
-  .panel {{ position: absolute; background: rgba(255,255,255,.9); border-radius: 8px; padding: 10px 14px; box-shadow: 0 1px 4px rgba(0,0,0,.15); }}
-  #controls {{ top: 12px; left: 12px; }} #controls label {{ margin-right: 10px; }} #controls select {{ font: inherit; }}
-  #info {{ bottom: 12px; left: 12px; min-width: 220px; }} #info span {{ color: var(--muted); font-size: 12px; }}
-  .doc {{ max-width: 1100px; margin: 0 auto; padding: 8px 24px 60px; }}
-  h2 {{ font-size: 18px; margin: 28px 0 10px; border-bottom: 2px solid var(--ink); padding-bottom: 4px; }}
-  h3 {{ font-size: 15px; margin: 20px 0 8px; }}
-  table {{ border-collapse: collapse; width: 100%; font-size: 13px; }}
-  th, td {{ text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }}
-  th {{ background: #faf8f4; }} td.n, th.n {{ text-align: right; }}
-  .muted {{ color: var(--muted); font-size: 12px; }}
-  ul.buy {{ padding-left: 18px; }} ul.buy li {{ margin-bottom: 10px; }}
-  .boards {{ margin: 6px 0 0; }}
-  .board {{ display: flex; align-items: center; gap: 8px; margin: 3px 0; }} .board em {{ width: 28px; color: var(--muted); font-size: 12px; }}
-  .bar {{ flex: 1; display: flex; gap: 2px; background: repeating-linear-gradient(45deg,#eee,#eee 4px,#f8f8f8 4px,#f8f8f8 8px);
-          border: 1px solid #ccc; height: 22px; border-radius: 3px; overflow: hidden; }}
-  .bar span {{ background: #e6c999; border-right: 1px solid #a07a46; font-size: 11px; line-height: 20px; padding-left: 4px;
-              white-space: nowrap; overflow: hidden; }}
-  ol.steps li {{ margin-bottom: 10px; }}
-  figure {{ margin: 18px 0 30px; }} figure svg {{ width: 100%; height: auto; border: 1px solid var(--line); }}
-  figcaption {{ font-size: 12px; color: var(--muted); }}
-  code {{ background: #f3efe8; padding: 1px 4px; border-radius: 3px; }}
-  @media print {{
-    header nav, #tab-3d {{ display: none !important; }}
-    section {{ display: block !important; }} header {{ position: static; }}
-    figure {{ page-break-before: always; }} figure svg {{ border: none; }}
-  }}
-</style></head>
+<title>{escape(title)}</title><style>{PAGE_CSS}</style></head>
 <body>
-<header><h1>{escape(d.title)}</h1><div class="meta">{p.size} (W x D x H) · about {p.stab.weight:.0f} lb</div>
-<nav><button data-tab="3d" class="on">3D model</button><button data-tab="bom">BOM &amp; tools</button>
-<button data-tab="drawings">Drawings</button><button data-tab="instructions">Instructions</button></nav></header>
+<header><button id="lib-btn" class="btn">&larr; Library</button><h1 id="title">{escape(title)}</h1><div id="meta" class="meta"></div>
+<nav id="design-nav" class="hidden"><button class="btn" data-tab="3d">3D model</button><button class="btn" data-tab="bom">BOM &amp; tools</button>
+<button class="btn" data-tab="drawings">Drawings</button><button class="btn" data-tab="instructions">Instructions</button></nav></header>
 
-<section id="tab-3d" class="on"><div id="view"></div>
-<div id="controls" class="panel"><div>Stain: <select id="stain"></select></div><div>Show: {toggles}</div>
-<div class="muted">Drag to orbit, scroll to zoom, right-drag to pan</div></div>
+<main id="home" class="hidden"><h2>Design library</h2><div class="muted">{len(payloads)} design{'s' if len(payloads) != 1 else ''}. Click one to open it.</div>
+<input id="search" class="search" placeholder="Search designs, e.g. lamp, oak"><div id="grid" class="grid"></div></main>
+
+<section id="tab-3d" class="tab"><div id="view"></div>
+<div id="controls" class="panel">
+  <div class="row"><label>Stain</label><select id="stain" style="flex:1"></select></div>
+  <div id="swatches" class="swatches"></div>
+  <div class="row"><label>Colour</label><input id="stain-color" type="color">
+    <label>Strength</label><input id="stain-strength" type="range" min="0" max="100"><span id="stain-strength-val" class="muted"></span></div>
+  <div class="row"><button id="stain-save" class="btn small">Save as my stain…</button><button id="stain-reset" class="btn small">Reset preset</button>
+    <button id="stain-delete" class="btn small">Delete</button></div>
+  <div id="stain-note" class="muted"></div>
+  <div class="row" id="groups"></div>
+  <div class="muted">Drag to orbit, scroll to zoom, right-drag to pan. Stain is a preview; the shopping list uses the stain chosen at build time.</div>
+</div>
 <div id="info" class="panel">Click a part for details</div></section>
+<section id="tab-bom" class="tab"><div class="doc" id="bom"></div></section>
+<section id="tab-drawings" class="tab"><div class="doc" id="drawings"></div></section>
+<section id="tab-instructions" class="tab"><div class="doc" id="instructions"></div></section>
 
-<section id="tab-bom"><div class="doc"><p>{_inline(d.description)}</p>{_bom_html(p)}</div></section>
-<section id="tab-drawings"><div class="doc">{sheets}</div></section>
-<section id="tab-instructions"><div class="doc">{_instructions_html(p)}</div></section>
-
-<script>
-for (const b of document.querySelectorAll('nav button')) b.addEventListener('click', () => {{
-  for (const x of document.querySelectorAll('nav button')) x.classList.toggle('on', x === b);
-  for (const s of document.querySelectorAll('section')) s.classList.toggle('on', s.id === 'tab-' + b.dataset.tab);
-  window.dispatchEvent(new Event('resize'));
-}});
-window.WOODPLAN_MODEL = {json.dumps(model)};
-</script>
+<script>window.WOODPLAN_LIBRARY = {lib}; window.WOODPLAN_STAINS = {json.dumps(stains)};</script>
+<script>{PAGE_JS}</script>
 <script>{bundle}</script>
 </body></html>"""
 
 
-def build_all(design: Design, outdir: Path, details: list | None = None) -> list[Path]:
+def build_all(design: Design, outdir: Path, details: list | None = None, design_id: str | None = None):
+    """Write one design's outputs. Returns (written paths, page payload for the library)."""
     outdir.mkdir(parents=True, exist_ok=True)
-    for old in outdir.glob("sheet*-*.svg"):
-        old.unlink()
-    old = outdir / "preview.html"
-    if old.exists():
-        old.unlink()
+    for stale in list(outdir.glob("sheet*-*.svg")) + [outdir / "preview.html"]:
+        if stale.exists():
+            stale.unlink()
     p = Plan(design, details)
+    payload = design_payload(design_id or outdir.name, p)
     files = dict(p.sheets)
-    files["project.html"] = project_html(p)
+    files["project.html"] = site_html([payload], design.title)
     files["cutlist.csv"] = bom.cut_list_csv(p.items, design)
     files["plan.md"] = plan_md(p)
     written = []
     for name, content in files.items():
         (outdir / name).write_text(content)
         written.append(outdir / name)
-    return written
+    return written, payload
+
+
+def build_library(outdir: Path, payloads: list[dict]) -> Path:
+    path = outdir / "library.html"
+    path.write_text(site_html(payloads))
+    return path

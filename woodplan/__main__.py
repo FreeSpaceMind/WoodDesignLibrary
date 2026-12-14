@@ -2,7 +2,7 @@
 
   python -m woodplan list                         designs in the library
   python -m woodplan build boom_floor_lamp        build one (or a path to a design .py file)
-  python -m woodplan build --all                  rebuild the whole library
+  python -m woodplan build --all                  rebuild the whole library + build/library.html
   python -m woodplan params boom_floor_lamp       a design's parameters and defaults
   python -m woodplan stains | woods               finish and species options
 
@@ -15,7 +15,7 @@ import argparse
 from pathlib import Path
 
 from . import finishes, library
-from .output import build_all
+from .output import build_all, build_library
 
 
 def _coerce(default, value: str):
@@ -38,7 +38,7 @@ def build_one(name: str, out: Path | None, sets: list[str], stain: str | None):
     design.stain = finishes.stain(stain).name if stain else design.stain
     details = mod.details(design) if hasattr(mod, "details") else None
     out = out or Path("build") / Path(name).stem
-    return build_all(design, out, details)
+    return build_all(design, out, details, Path(name).stem)
 
 
 def main():
@@ -71,11 +71,16 @@ def main():
             print(f"{k:16} {v}")
     elif a.cmd == "build":
         if a.all:
+            payloads = []
             for n in library.names():
-                for f in build_one(n, None, [], a.stain):
+                files, payload = build_one(n, None, [], a.stain)
+                payloads.append(payload)
+                for f in files:
                     print(f)
+            print(build_library(Path("build"), payloads))
         elif a.design:
-            for f in build_one(a.design, a.out, a.set, a.stain):
+            files, _ = build_one(a.design, a.out, a.set, a.stain)
+            for f in files:
                 print(f)
         else:
             ap.error("build needs a design name or --all")

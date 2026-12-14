@@ -334,3 +334,15 @@ def parts_sheets(design: Design, items: list[CutItem], first_sheet_no: int, tota
         _title_block(svg, design, "Parts", first_sheet_no + k, total, "Parts not to a common scale")
         out.append(svg.render())
     return out
+
+
+def thumbnail(design: Design, w: int = 240, h: int = 260) -> str:
+    """Small front elevation for library cards."""
+    W, H, u0, v0 = _view_size(design, "front")
+    s = min((w - 20) / W, (h - 20) / H)
+    svg = Svg(w, h)
+    ox = (w - W * s) / 2 - u0 * s
+    oy = h - 10 + v0 * s
+    _draw_view(svg, design, "front", ox, oy, s)
+    out = svg.render()
+    return out.replace(f"width='{w / DPI}in' height='{h / DPI}in'", f"width='{w}' height='{h}'")
