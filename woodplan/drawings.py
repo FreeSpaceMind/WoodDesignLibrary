@@ -10,6 +10,7 @@ from html import escape
 
 from .bom import CutItem
 from .model import Design, Part, fmt_in
+from .stability import hull
 
 DPI = 96
 SHEET_W, SHEET_H = 17 * DPI, 11 * DPI
@@ -103,16 +104,16 @@ def _draw_view(svg: Svg, design: Design, view: str, ox: float, oy: float, s: flo
     purchased = []
     for p in sorted(design.parts, key=depth_key):
         mat = design.materials[p.material]
-        u0, u1 = p.bounds(ua)
-        v0, v1 = p.bounds(va)
-        x, y = ox + u0 * s, oy - v1 * s
-        w, h = (u1 - u0) * s, (v1 - v0) * s
+        # Outline = convex hull of the projected corners (box) or rims (cylinder).
+        # That is exact for any rotation of a box, and for cylinders seen side-on or end-on.
+        pts = hull([(ox + q[ua] * s, oy - q[va] * s) for q in p.points(32)])
+        poly = " ".join(f"{x:.2f},{y:.2f}" for x, y in pts)
         if mat.kind == "purchased":
-            purchased.append((x, y, w, h))
+            purchased.append(poly)
         else:
-            svg.rect(x, y, w, h, fill=_lighten(mat.color), stroke=INK, width=0.9)
-    for x, y, w, h in purchased:
-        svg.rect(x, y, w, h, stroke="#999", width=0.8, dash="6 3")
+            svg.add(f"<polygon points='{poly}' fill='{_lighten(mat.color)}' stroke='{INK}' stroke-width='0.9'/>")
+    for poly in purchased:
+        svg.add(f"<polygon points='{poly}' fill='none' stroke='#999' stroke-width='0.8' stroke-dasharray='6 3'/>")
     if view != "top":  # floor line
         lo, hi = design.extent()
         svg.line(ox + (lo[ua] - 2) * s, oy, ox + (hi[ua] + 2) * s, oy, INK, 1.4)
@@ -237,14 +238,16 @@ def _part_cell(svg: Svg, design: Design, c: CutItem, x0: float, y0: float, cw: f
     mat = design.materials[c.material]
     svg.text(x0, y0 + 16, f"{c.letter}", 18, weight="bold")
     svg.text(x0 + 26, y0 + 16, f"{c.name}  x{c.qty}", 13, weight="bold")
-    svg.text(x0 + 26, y0 + 31, f"{fmt_in(c.t)} thick, {mat.description}", 10, color="#444")
+    size = f"{fmt_in(c.t)} dia" if c.shape == "cylinder" else f"{fmt_in(c.t)} thick"
+    svg.text(x0 + 26, y0 + 31, f"{size}, {mat.description}", 10, color="#444")
     note_y = y0 + 44
     if c.cut_extra:
         svg.text(x0 + 26, note_y, f"Cut {fmt_in(c.l + c.cut_extra)} long, trim to {fmt_in(c.l)}", 10, color="#a33")
         note_y += 13
 
     left, right = x0 + 0.45 * DPI, x0 + cw - 0.55 * DPI
-    top, bottom = note_y + 0.4 * DPI, y0 + ch - 0.6 * DPI
+    stacked = sum(1 for f in c.features if f["type"] in ("hole", "hole_row", "rect_cutout", "end_slot"))
+    top, bottom = note_y + (0.3 + 0.2 * max(stacked, 1)) * DPI, y0 + ch - 0.6 * DPI
     s = min((right - left) / c.l, (bottom - top) / c.w)
     pw, ph = c.l * s, c.w * s
     px, py = left, top
@@ -252,7 +255,10 @@ def _part_cell(svg: Svg, design: Design, c: CutItem, x0: float, y0: float, cw: f
     # Outline, including corner notches if any.
     notch = next((f for f in c.features if f["type"] == "corner_notch"), None)
     fill = _lighten(mat.color)
-    if notch:
+    if c.shape == "cylinder":
+        svg.rect(px, py, pw, ph, fill=fill, extra=f"rx='{min(ph / 2, 6):.1f}'")
+        svg.line(px, py + ph / 2, px + pw, py + ph / 2, "#999", 0.6, dash="8 3 2 3")  # centre line
+    elif notch:
         a, b = notch["size"]
         a, b = a * s, b * s
         pts = [(px + a, py), (px + pw - a, py), (px + pw - a, py + b), (px + pw, py + b),
@@ -280,9 +286,22 @@ def _part_cell(svg: Svg, design: Design, c: CutItem, x0: float, y0: float, cw: f
             if count > 1:
                 label = f"{count}x {label}, {fmt_in(pitch)} apart"
             ly = py + ph + (0.5 + 0.15 * above) * DPI   # below the overall-length dimension
-            svg.line(cx, cy, cx + 10, ly - 3, DIM, 0.6)
-            svg.text(cx + 12, ly, label, 9, color=DIM)
+            right_side = cx > px + pw * 0.6
+            lx = cx - 10 if right_side else cx + 10
+            svg.line(cx, cy, lx, ly - 3, DIM, 0.6)
+            svg.text(lx + (-2 if right_side else 2), ly, label, 9, "end" if right_side else "start", DIM)
             svg.dim_h(px, cx, py, py - (0.22 + 0.2 * above) * DPI, u)
+            above += 1
+        elif t == "end_slot":
+            # Slot sawn into the far (right-hand) end, through the thickness. Shown hidden (dashed).
+            # On this face the slot is behind the near cheek and runs the full width: draw it hidden.
+            w, dep = f["width"], f["depth"]
+            sy = py + ph - 1
+            svg.rect(px + pw - dep * s, py, dep * s, ph, fill="none", stroke=INK, width=0.9, dash="4 2")
+            svg.dim_h(px + pw - dep * s, px + pw, py, py - (0.22 + 0.2 * above) * DPI, dep)
+            ly = py + ph + (0.5 + 0.15 * above) * DPI
+            svg.line(px + pw - dep * s / 2, sy + w * s, px + pw - dep * s / 2 - 10, ly - 3, DIM, 0.6)
+            svg.text(px + pw - dep * s / 2 - 12, ly, f.get("label", f"{fmt_in(w)} slot"), 9, "end", DIM)
             above += 1
         elif t == "rect_cutout":
             u, v, w, h = f["at"] + f["size"]

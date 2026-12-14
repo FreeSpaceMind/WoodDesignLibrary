@@ -2,15 +2,20 @@
 
 Conventions
 -----------
-* Units are inches.
+* Units are inches; weights are pounds.
 * World axes: X = width (left -> right), Y = depth (front -> back), Z = height (floor up).
-* Every part is an axis-aligned rectangular board: `origin` is its min corner and
-  `size` its extent along X, Y, Z. Notches, holes, etc. are described as
-  `features` in the part's own face coordinates (u = along length, v = across width)
-  so they show up on part drawings, but they are not cut out of the 3D geometry.
+* A part is a board (`shape="box"`) or a round part (`shape="cylinder"`, whose axis runs
+  along its length). It is first placed axis-aligned: `origin` is its min corner and `size`
+  its extent along X, Y and Z. Then it can be rotated with `rotate`, a list of
+  (axis, degrees) applied in order about `pivot` (default: the part's center).
+  Rotation follows the right-hand rule: ("y", -10) tilts the +X end of a part up by 10 degrees.
+* Notches, holes and slots are `features` in the part's own face coordinates
+  (u = along length, v = across width). They show on part drawings but are not cut out
+  of the 3D geometry.
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from fractions import Fraction
 
@@ -36,19 +41,47 @@ def fmt_ft_in(x: float) -> str:
     return f"{int(feet)}' {fmt_in(inches)}" if inches else f"{int(feet)}'"
 
 
+# ------------------------------------------------------------------ 3D math
+def _rot(axis: str, deg: float):
+    c, s = math.cos(math.radians(deg)), math.sin(math.radians(deg))
+    return {
+        "x": ((1, 0, 0), (0, c, -s), (0, s, c)),
+        "y": ((c, 0, s), (0, 1, 0), (-s, 0, c)),
+        "z": ((c, -s, 0), (s, c, 0), (0, 0, 1)),
+    }[axis]
+
+
+def _matmul(a, b):
+    return tuple(tuple(sum(a[i][k] * b[k][j] for k in range(3)) for j in range(3)) for i in range(3))
+
+
+def _apply(m, v):
+    return tuple(sum(m[i][k] * v[k] for k in range(3)) for i in range(3))
+
+
+IDENTITY = ((1, 0, 0), (0, 1, 0), (0, 0, 1))
+
+
 @dataclass
 class Material:
     key: str
     description: str
-    kind: str = "board"          # "board" (dimensional stock), "sheet" (plywood) or "purchased"
-    thickness: float = 0.75      # actual thickness of the stock
+    kind: str = "board"          # "board" (bought by length), "sheet" (plywood) or "purchased"
+    thickness: float = 0.75      # actual thickness of the stock (diameter, for dowels)
     width: float | None = None   # actual width of board stock
     lengths: tuple = (96,)       # board lengths you can buy
     sheet: tuple = (24, 24)      # sheet size for sheet goods
-    color: str = "#d9b98c"       # preview colour
+    color: str = "#d9b98c"       # unfinished colour for the preview and drawings
     opacity: float = 1.0
     glow: bool = False
+    density: float | None = None  # lb per cubic inch, for weight and stability
+    weight: float | None = None   # lb per item, for purchased items
+    stainable: bool | None = None  # default: wood (board/sheet) yes, purchased no
     notes: str = ""
+
+    @property
+    def takes_stain(self) -> bool:
+        return self.stainable if self.stainable is not None else self.kind in ("board", "sheet")
 
 
 @dataclass
@@ -58,11 +91,14 @@ class Part:
     size: tuple
     material: str
     tag: str = ""                # instance label, e.g. "front, level 2"
-    grain: str | None = None     # world axis the length/grain runs along; default = longest
+    grain: str | None = None     # world axis (before rotation) the length runs along; default = longest
     features: list = field(default_factory=list)
     notes: str = ""
     cut_extra: float = 0.0       # extra length to cut before trimming to final size
     group: str = "frame"         # used for show/hide in the preview
+    shape: str = "box"           # "box" or "cylinder"
+    rotate: list = field(default_factory=list)  # [(axis, degrees), ...]
+    pivot: tuple | None = None   # world point to rotate about; default = part center
 
     @property
     def length_axis(self) -> int:
@@ -72,17 +108,75 @@ class Part:
 
     @property
     def dims(self) -> tuple:
-        """(thickness, width, length) of the finished part."""
+        """(thickness, width, length) of the finished part. For a cylinder: (dia, dia, length)."""
         la = self.length_axis
         rest = sorted(self.size[i] for i in range(3) if i != la)
+        if self.shape == "cylinder":
+            return rest[0], rest[0], self.size[la]
         return rest[0], rest[1], self.size[la]
 
     @property
-    def center(self) -> tuple:
+    def volume(self) -> float:
+        t, w, l = self.dims
+        return math.pi * t * t / 4 * l if self.shape == "cylinder" else t * w * l
+
+    @property
+    def local_center(self) -> tuple:
+        """Center before rotation."""
         return tuple(o + s / 2 for o, s in zip(self.origin, self.size))
 
+    @property
+    def rotation(self):
+        m = IDENTITY
+        for axis, deg in self.rotate:
+            m = _matmul(_rot(axis, deg), m)
+        return m
+
+    def to_world(self, p: tuple) -> tuple:
+        """Map a point given in the unrotated pose to world coordinates."""
+        if not self.rotate:
+            return tuple(p)
+        piv = self.pivot or self.local_center
+        r = _apply(self.rotation, tuple(a - b for a, b in zip(p, piv)))
+        return tuple(a + b for a, b in zip(r, piv))
+
+    @property
+    def center(self) -> tuple:
+        return self.to_world(self.local_center)
+
+    def points(self, segments: int = 24) -> list[tuple]:
+        """Outline points in world space: box corners, or the rims of a cylinder."""
+        c, s = self.local_center, self.size
+        if self.shape == "cylinder":
+            la = self.length_axis
+            a, b = [i for i in range(3) if i != la]
+            pts = []
+            for end in (-0.5, 0.5):
+                for k in range(segments):
+                    ang = 2 * math.pi * k / segments
+                    p = list(c)
+                    p[la] += end * s[la]
+                    p[a] += math.cos(ang) * s[a] / 2
+                    p[b] += math.sin(ang) * s[b] / 2
+                    pts.append(self.to_world(tuple(p)))
+            return pts
+        return [self.to_world((c[0] + sx * s[0] / 2, c[1] + sy * s[1] / 2, c[2] + sz * s[2] / 2))
+                for sx in (-1, 1) for sy in (-1, 1) for sz in (-1, 1)]
+
     def bounds(self, axis: int) -> tuple:
-        return self.origin[axis], self.origin[axis] + self.size[axis]
+        if not self.rotate:
+            return self.origin[axis], self.origin[axis] + self.size[axis]
+        vals = [p[axis] for p in self.points(12)]
+        return min(vals), max(vals)
+
+    def matrix4(self) -> list:
+        """Column-major 4x4 transform of a unit-centred part, for three.js."""
+        r = self.rotation
+        t = self.center
+        return [r[0][0], r[1][0], r[2][0], 0,
+                r[0][1], r[1][1], r[2][1], 0,
+                r[0][2], r[1][2], r[2][2], 0,
+                t[0], t[1], t[2], 1]
 
 
 @dataclass
@@ -103,6 +197,10 @@ class Design:
     steps: list = field(default_factory=list)      # build steps (markdown strings)
     notes: list = field(default_factory=list)      # design notes / safety / options
     height_marks: list = field(default_factory=list)  # (z, label) shown on the front elevation
+    load_points: list = field(default_factory=list)   # (label, (x, y, z)): how hard a pull here tips it
+    tools: list = field(default_factory=list)      # (tool, what it's used for)
+    species: str | None = None    # main wood, used for finishing advice
+    stain: str | None = None      # set by the CLI / output stage
 
     def add_material(self, m: Material) -> Material:
         self.materials[m.key] = m
@@ -114,10 +212,13 @@ class Design:
                 raise KeyError(f"part {p.name!r} uses unknown material {p.material!r}")
             self.parts.append(p)
 
+    def add_tool(self, tool: str, use: str = "") -> None:
+        self.tools.append((tool, use))
+
     def add_hardware(self, description: str, qty: int, notes: str = "") -> None:
         self.hardware.append(Hardware(description, qty, notes))
 
     def extent(self) -> tuple:
-        lo = [min(p.origin[i] for p in self.parts) for i in range(3)]
-        hi = [max(p.origin[i] + p.size[i] for p in self.parts) for i in range(3)]
+        lo = [min(p.bounds(i)[0] for p in self.parts) for i in range(3)]
+        hi = [max(p.bounds(i)[1] for p in self.parts) for i in range(3)]
         return tuple(lo), tuple(hi)

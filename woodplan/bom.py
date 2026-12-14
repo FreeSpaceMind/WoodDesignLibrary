@@ -22,6 +22,7 @@ class CutItem:
     cut_extra: float
     features: list
     notes: str
+    shape: str = "box"
     instances: list = field(default_factory=list)
 
     @property
@@ -32,7 +33,7 @@ class CutItem:
 def _key(p: Part) -> tuple:
     t, w, l = p.dims
     r = lambda v: round(v * 64)
-    return (p.name, p.material, r(t), r(w), r(l), repr(p.features))
+    return (p.name, p.material, p.shape, r(t), r(w), r(l), repr(p.features))
 
 
 def cut_list(design: Design) -> list[CutItem]:
@@ -44,7 +45,7 @@ def cut_list(design: Design) -> list[CutItem]:
         k = _key(p)
         if k not in items:
             t, w, l = p.dims
-            items[k] = CutItem("", p.name, p.material, t, w, l, p.cut_extra, p.features, p.notes)
+            items[k] = CutItem("", p.name, p.material, t, w, l, p.cut_extra, p.features, p.notes, p.shape)
         items[k].instances.append(p)
     ordered = sorted(items.values(), key=lambda c: (c.material, -c.l * c.w))
     letters = list(string.ascii_uppercase) + [a + b for a in string.ascii_uppercase for b in string.ascii_uppercase]
@@ -144,7 +145,8 @@ def cut_list_md(items: list[CutItem], design: Design) -> str:
             "|---|---|---:|---|---|---|---|---|"]
     for c in items:
         L = fmt_in(c.l) + (f" (cut {fmt_in(c.l + c.cut_extra)})" if c.cut_extra else "")
-        rows.append(f"| **{c.letter}** | {c.name} | {c.qty} | {fmt_in(c.t)} | {fmt_in(c.w)} | {L} | "
+        T, W = (f"Ø {fmt_in(c.t)}", "—") if c.shape == "cylinder" else (fmt_in(c.t), fmt_in(c.w))
+        rows.append(f"| **{c.letter}** | {c.name} | {c.qty} | {T} | {W} | {L} | "
                     f"{design.materials[c.material].description} | {c.notes} |")
     return "\n".join(rows)
 
@@ -163,8 +165,8 @@ def buy_list_md(buys: list[dict], items: list[CutItem]) -> str:
     return "\n".join(lines)
 
 
-def hardware_md(design: Design) -> str:
+def hardware_md(design: Design, extra=()) -> str:
     rows = ["| Qty | Item | Notes |", "|---:|---|---|"]
-    for h in design.hardware:
+    for h in design.hardware + list(extra):
         rows.append(f"| {h.qty} | {h.description} | {h.notes} |")
     return "\n".join(rows)
