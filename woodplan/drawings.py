@@ -386,7 +386,7 @@ def _part_cell(svg: Svg, design: Design, c: CutItem, x0: float, y0: float, cw: f
             svg.dim_h(px + u0 * s, px + (u0 + w) * s, py, py - (0.22 + 0.2 * above) * DPI, w)
             ya, yb = (py, py + dep * s) if top_edge else (py + ph - dep * s, py + ph)
             svg.dim_v(ya, yb, px, px - 0.25 * DPI, dep)
-            ly = py + ph + (0.5 + 0.15 * above) * DPI
+            ly = py + ph + 0.42 * DPI   # just under the length dimension, clear of the notes line
             svg.text(px + pw / 2, ly, f.get("label", f"{len(f['at'])} notches {fmt_in(w)} x {fmt_in(dep)} deep, "
                      f"from the {'top' if top_edge else 'bottom'}"), 9, "middle", DIM)
             above += len(f["at"])
