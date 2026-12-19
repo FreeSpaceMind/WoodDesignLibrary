@@ -162,7 +162,8 @@ def fig8(design, a_ref, b_ref, n=2, d=0.75, face="inside", group=None):
             _mark(a, "recess", tuple(p), _unit(k, -s), d, 0.125)
             q = list(p)
             q[fa] += fs * d * 0.75
-            design.joints.append(dict(kind="fig8", d=d, group=group or a.group, a=tuple(p), b=tuple(q)))
+            design.joints.append(dict(kind="fig8", d=d, group=group or a.group, a=tuple(p), b=tuple(q),
+                                      parts=(a.name, b.name)))
 
 
 def marks_world(part):

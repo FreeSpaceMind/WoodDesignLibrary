@@ -1,8 +1,9 @@
 """Panel bookcase: plywood sides with rounded tops and shelves in dados; steel rods across the back optional.
 
 Mid-century lines with an industrial touch. The sides and shelves come from one 4x8 sheet of
-3/4" plywood with the edges left showing. The shelves sit in 1/4" dados cut with a router. Two
-solid rails glued under the shelves (bottom, top, and one in the middle) stiffen it against racking,
+3/4" plywood with the edges left showing. The shelves sit in 1/4" dados cut with a router. A solid
+1x2 front edge glued under each shelf above the bottom one stops it sagging under books
+(`front_edge`). Solid rails glued under the shelves (bottom, top, and one in the middle) stiffen it against racking,
 and the top rail is where it screws to the wall. Optionally, steel tubes on threaded rod act as
 book stops at the back, with acorn nuts showing on the outside (`steel_rods`); they are
 decorative, so with them the middle rail is left out.
@@ -19,6 +20,7 @@ PARAMS = {
     "ears": 4.0,         # how far the sides rise above the top shelf
     "hand_slots": True,  # round-ended slot through the top of each side
     "steel_rods": False, # black steel tubes across the back (decorative); off adds a middle rail
+    "front_edge": True,  # solid 1x2 glued under the front of each shelf (not the bottom) against sag
     "species": "White oak",
 }
 
@@ -38,14 +40,15 @@ DADO = 0.25         # dado depth
 KICK = 3.5          # bottom shelf height above the floor (1x4 rail under it)
 RAIL_H = 3.5        # 1x4
 RAIL_T = 0.75
-LP_CLEAR = 13.5     # LP jackets are 12-3/8"; room to tip them out
+LP_CLEAR = 13.5     # LP jackets are 12-3/8"; room to tip them out (under the front edge)
+EDGE_T, EDGE_H = 0.75, 1.5   # 1x2 front edge, on edge
 TUBE_OD = 0.5
 ROD = 0.375
 NUT_D, NUT_L = 0.69, 0.45
 SLOT_D = 1.25
 
 
-def build(width, height, shelves, lp_shelf, radius, ears, hand_slots, steel_rods, species):
+def build(width, height, shelves, lp_shelf, radius, ears, hand_slots, steel_rods, species, front_edge=True):
     sp = wood(species)
     ply = plywood_for(species)
     W, H, D, n = width, height, DEPTH, int(shelves)
@@ -62,11 +65,11 @@ def build(width, height, shelves, lp_shelf, radius, ears, hand_slots, steel_rods
     top_z = H - ears - T
     zs = [bottom_z]
     if lp_shelf and n > 2:
-        zs.append(bottom_z + T + LP_CLEAR)
+        zs.append(bottom_z + T + LP_CLEAR + (EDGE_H if front_edge else 0))
     m = n - len(zs)                       # shelves still to place, the top one included
     pitch = (top_z - zs[-1]) / m
     zs += [zs[-1] + pitch * (i + 1) for i in range(m)]
-    clears = [b - a - T for a, b in zip(zs, zs[1:])]
+    clears = [b - a - T - (EDGE_H if front_edge else 0) for a, b in zip(zs, zs[1:])]   # at the front
     if min(clears) < 7.5:
         raise ValueError(f"shelves only {fmt_in(min(clears))} apart: use fewer shelves or more height")
 
@@ -77,12 +80,16 @@ def build(width, height, shelves, lp_shelf, radius, ears, hand_slots, steel_rods
         species=ply.name, stain="Clear",
         params=dict(size=f"{fmt_in(W)} W x {fmt_in(D)} D x {fmt_in(H)} H", shelves=n,
                     openings=", ".join(fmt_in(c) for c in clears), radius=radius,
-                    steel_rods="yes" if steel_rods else "no", species=sp.name),
+                    steel_rods="yes" if steel_rods else "no", front_edge="yes" if front_edge else "no",
+                    species=sp.name),
     )
     d.add_material(Material("ply", f"3/4\" {ply.name.lower()}", "sheet", T, sheet=(96, 48),
                             color=ply.color, density=ply.density))
     d.add_material(Material("1x4", f"1x4 {sp.name} S4S", "board", RAIL_T, RAIL_H, lengths=(48, 72, 96),
                             color=sp.color, density=sp.density))
+    if front_edge:
+        d.add_material(Material("1x2", f"1x2 {sp.name} S4S", "board", EDGE_T, EDGE_H, lengths=(48, 72, 96),
+                                color=sp.color, density=sp.density))
     if steel_rods:
         tube_w = 3.14159 * (TUBE_OD ** 2 - (TUBE_OD - 0.07) ** 2) / 4 * inner * STEEL_DENSITY
         rod_w = 3.14159 * ROD ** 2 / 4 * (W + 1) * STEEL_DENSITY * 0.8
@@ -122,6 +129,12 @@ def build(width, height, shelves, lp_shelf, radius, ears, hand_slots, steel_rods
         tag = "bottom" if i == 0 else "top" if i == n - 1 else f"shelf {i + 1}"
         d.add(Part("Shelf", (T - DADO, 0, z), (shelf_len, D, T), "ply", tag=tag, grain="x", group="shelves",
                    notes=f"Fits {fmt_in(DADO)} into each side."))
+    if front_edge:
+        for i, z in enumerate(zs[1:], 1):
+            tag = "top" if i == n - 1 else f"shelf {i + 1}"
+            d.add(Part("Shelf edge", (T, 0, z - EDGE_H), (inner, EDGE_T, EDGE_H), "1x2", tag=tag, grain="x",
+                       group="shelves", notes="On edge, glued under the front of the shelf, flush with its front edge. "
+                                              "Glue only: the long glue line is stronger than the plywood."))
     d.add(Part("Kick rail", (T, 1.0, 0), (inner, RAIL_T, RAIL_H), "1x4", grain="x",
                notes="Set back 1\" under the bottom shelf. Glue to the shelf; 2 pocket screws each end, from the back."))
     d.add(Part("Wall rail", (T, D - RAIL_T, top_z - RAIL_H), (inner, RAIL_T, RAIL_H), "1x4", grain="x",
@@ -190,17 +203,23 @@ def build(width, height, shelves, lp_shelf, radius, ears, hand_slots, steel_rods
     if steel_rods:
         d.step(f"**Drill the rod holes,** 7/16\", {fmt_in(D - rod_v)} from the back edge, through both sides clamped together.",
                picture=False)
-    d.step(f"**Cut the {rails} rails** to {fmt_in(inner)} and drill two pocket holes in each end on the back face.",
-           focus=rail_refs)
+    d.step(f"**Cut the {rails} rails** to {fmt_in(inner)} and drill two pocket holes in each end on the back face."
+           + (f" Cut {n - 1} front edge strips from 1x2, also {fmt_in(inner)}." if front_edge else ""),
+           focus=rail_refs + (["Shelf edge"] if front_edge else []), marks=True)
     if steel_rods:
         d.step("**Cut the tubes and rods.** Cut tube with a hacksaw or cut-off wheel, square the ends with a file, and "
                "paint or blacken them along with the rods.", focus=["Tube/1"],
                hardware=[("3/8\" threaded rod", nr), ("Black spray paint", 1)])
     d.step("**Sand everything to 180**, ease the edges, and dry-fit.", picture=False)
+    if front_edge:
+        d.step(f"**Glue a front edge under every shelf but the bottom one,** on edge, flush with the shelf's front edge "
+               f"and centred so it stops {fmt_in(DADO)} short of each end (those ends go into the dados). Clamp every "
+               "8\" or so and wipe off the squeeze-out. Let it dry before the glue-up.",
+               focus=["Shelf/shelf 2", "Shelf edge/shelf 2"], as_built=True, hardware=[("Wood glue", 1)])
     d.step("**Start the glue-up with the left side.** Lay it on the floor or on blocks, inside face up, "
            "front edge toward you.", add=["Side/left"])
     d.step("**Glue the shelves into it,** glue in each dado, front edges flush with the side's front edge.",
-           add=["Shelf"], explode=(8, 0, 0), hardware=[("Wood glue", 1)])
+           add=["Shelf"] + (["Shelf edge"] if front_edge else []), explode=(8, 0, 0), hardware=[("Wood glue", 1)])
     d.step("**Add the other side**"
            + (", slide the tubes in and thread the rods through; snug the nuts to pull everything tight. "
               if steel_rods else " and clamp across the case at every shelf. ")
@@ -215,9 +234,11 @@ def build(width, height, shelves, lp_shelf, radius, ears, hand_slots, steel_rods
     d.step("**Anchor it to the wall.** Find a stud and drive two screws through the wall rail. Do this before loading it.",
            view="back", hardware=[("2-1/2\" screws", 2)])
     d.notes = [
-        f"Openings, bottom to top: {', '.join(fmt_in(c) for c in clears)}.{lp}",
-        f"Shelf span is {fmt_in(inner)} between the sides. 3/4\" plywood starts to sag noticeably under a full "
-        "load of books past roughly 30-32\", which is why the width stops at 40\" and the default is 32\".",
+        f"Openings, bottom to top: {', '.join(fmt_in(c) for c in clears)}"
+        + (" (at the front, under the shelf edges)." if front_edge else ".") + lp,
+        f"Shelf span is {fmt_in(inner)} between the sides. Bare 3/4\" plywood starts to sag visibly under a full "
+        "load of books past roughly 30\"; " + ("the solid front edges are what let it span this far." if front_edge
+                                               else "see the sag check below before loading it with books."),
         "Always anchor a bookcase this tall to the wall. The tip check below assumes it is free-standing.",
     ]
     if steel_rods:

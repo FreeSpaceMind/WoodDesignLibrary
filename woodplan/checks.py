@@ -44,7 +44,7 @@ def sag(design, items) -> list[dict]:
             la, wa, ta = p.axes
             L0, L1 = p.origin[la], p.origin[la] + p.size[la]
             lo, hi = L0, L1
-            stiffener = None
+            stiffeners = []
             for q in design.parts:
                 if q is p or q.rotate:
                     continue
@@ -59,29 +59,53 @@ def sag(design, items) -> list[dict]:
                     hi = min(hi, q0)
                 elif (abs(q.origin[ta] + q.size[ta] - p.origin[ta]) < 1e-3 and q.size[ta] >= 1.5 * p.size[ta]
                       and _overlap(q0, q1, L0, L1) > 0.8 * p.size[la]):
-                    stiffener = q                          # a rail glued under its length
-            key = (letters.get(id(p), p.name), p.name, round(hi - lo, 3), stiffener.name if stiffener else None, lb_ft, what)
-            groups.setdefault(key, (p, hi - lo, stiffener, []))[3].append(p.tag)
+                    stiffeners.append(q)                   # a rail or edge strip glued under its length
+            key = (letters.get(id(p), p.name), p.name, round(hi - lo, 3), tuple(q.name for q in stiffeners), lb_ft, what)
+            groups.setdefault(key, (p, hi - lo, stiffeners, []))[3].append(p.tag)
     out = []
-    for (letter, name, _, stiff, lb_ft, what), (p, span, stiffener, tags) in groups.items():
+    for (letter, name, _, _, lb_ft, what), (p, span, stiffeners, tags) in groups.items():
         tags = [t for t in tags if t]
         label = f"{letter} {name}" + (f" ({', '.join(tags)})" if tags else "")
-        if stiffener is not None:
-            out.append(dict(level="ok", title=f"Sag: {label}",
-                            text=f"Carried along its length by a {stiffener.name.lower()}, so it sags far less than a free span. "
-                                 "Not calculated."))
-            continue
         la, wa, ta = p.axes
         E, wood = _modulus(design.materials[p.material])
+        # Section: the shelf plus anything glued under its length, acting together (transformed section).
+        layers = [(E, p.size[wa], p.size[ta], p.size[ta] / 2)]
+        for q in stiffeners:
+            Eq, _ = _modulus(design.materials[q.material])
+            layers.append((Eq, q.size[wa], q.size[ta], -q.size[ta] / 2))
+        loose = {j["parts"] for j in design.joints if j["kind"] == "fig8"}
+        glued = not any((q.name, p.name) in loose for q in stiffeners)
+        ea = sum(e * b * h for e, b, h, _ in layers)
+        ybar = sum(e * b * h * y for e, b, h, y in layers) / ea
+        if glued:
+            EI = sum(e * (b * h ** 3 / 12 + b * h * (y - ybar) ** 2) for e, b, h, y in layers)
+        else:   # held with fasteners that let it slide: each piece bends on its own
+            EI = sum(e * b * h ** 3 / 12 for e, b, h, _ in layers)
         w = lb_ft / 12
-        I = p.size[wa] * p.size[ta] ** 3 / 12
-        defl = 5 * w * span ** 4 / (384 * E * I) * CREEP
+        defl = 5 * w * span ** 4 / (384 * EI) * CREEP
         per_ft = defl / (span / 12)
         level = "ok" if per_ft <= SAG_LIMIT else "warn"
-        text = (f"{fmt_in(span)} span of {fmt_in(p.size[ta])} {wood.lower()} under {lb_ft:g} lb per foot of {what}: "
-                f"about {defl:.3f}\" of sag after months, {per_ft:.3f}\" per foot "
+        what_is = f"{fmt_in(p.size[ta])} {wood.lower()}"
+        if stiffeners:
+            names = []
+            for q in stiffeners:
+                nm = q.name.lower()
+                n_same = sum(1 for r in stiffeners if r.name == q.name)
+                nm = f"{n_same} {nm}s" if n_same > 1 else f"the {nm}"
+                if nm not in names:
+                    names.append(nm)
+            what_is += (" with " + " and ".join(names) + (" glued under it" if glued else
+                        " under it (fastened, not glued, so not counted as one beam)"))
+        text = (f"{fmt_in(span)} span of {what_is}, under {lb_ft:g} lb per foot of {what}: "
+                f"about {defl:.3f}\" of sag after months, {per_ft:.4f}\" per foot "
                 f"({'under' if level == 'ok' else 'over'} the {SAG_LIMIT}\"/ft where sag starts to show).")
-        if level == "warn":
+        if stiffeners:
+            mid = p.origin[wa] + p.size[wa] / 2
+            sides = {q.origin[wa] + q.size[wa] / 2 < mid for q in stiffeners}
+            if len(sides) == 1:
+                text += (f" That assumes the whole shelf bends with the {stiffeners[0].name.lower()}; the "
+                         f"{'back' if True in sides else 'front'} edge, away from it, sags somewhat more.")
+        elif level == "warn":
             text += (" Options: glue a 3/4\" x 1-1/2\" solid-wood strip on edge under the front, "
                      "narrow the case, or load it lighter.")
         out.append(dict(level=level, title=f"Sag: {label}", text=text))
