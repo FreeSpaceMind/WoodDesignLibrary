@@ -93,10 +93,11 @@ def build(rail_spacing, inner_length, side_height, notch_depth, lip_height, stop
 
     for tag, x in zip(("left", "right"), xs):
         d.add(Part("Side rail", (x, 0, 0), (T, side_len, S), keys["side"], tag=tag, grain="y",
-                   features=[{"type": "notch", "at": [OH, round(front_top, 4)], "w": T, "depth": notch_depth,
-                              "edge": "top",
-                              "label": f"Both {fmt_in(notch_depth)} deep. Lip notch square; stop notch angled "
-                                       f"{stop_angle:g} deg back, {fmt_in(T / math.cos(a))} wide"}],
+                   features=[{"type": "notch", "at": [OH], "w": T, "depth": notch_depth, "edge": "top",
+                              "label": f"Lip notch, square, {fmt_in(notch_depth)} deep"},
+                             {"type": "notch", "at": [round(front_top, 4)], "w": round(T / math.cos(a), 4),
+                              "depth": notch_depth, "edge": "top", "lean": stop_angle,
+                              "label": f"Stop notch, angled {stop_angle:g} deg back, {fmt_in(notch_depth)} deep"}],
                    notes="Scribe the angled notch from the stop itself. Cut both rails taped together."))
     d.add(Part("Front lip", (0, OH, g), (cross_len, T, lip_height), keys["lip"], grain="x",
                notes=f"No notches: drops into the rails. Sits {fmt_in(g)} off the table."))
@@ -120,28 +121,32 @@ def build(rail_spacing, inner_length, side_height, notch_depth, lip_height, stop
     d.add_tool("Sanding block; 1/16\" roundover or a few strokes of sandpaper", "Easing the edges so jackets don't scuff")
 
     rip = f", ripped to {fmt_in(stop_w)} wide" if stop_w < _board(stop_w)[1] - 1e-6 else ""
-    d.steps = [
-        f"**Cut the pieces:** two side rails at {fmt_in(side_len)} from {keys['side']}, the front lip at "
-        f"{fmt_in(cross_len)} from {keys['lip']}, and the back stop at {fmt_in(cross_len)} from {keys['stop']}{rip}. "
-        f"Bevel the stop's bottom edge at {stop_angle:g} deg (set the saw blade to {stop_angle:g} deg).",
-        f"**Mark the lip notches.** Tape the two side rails together and mark the lip notch across both at once, "
-        f"{fmt_in(OH)} from the front end, {fmt_in(T)} wide. Set a marking gauge to {fmt_in(notch_depth)} and mark "
-        "the depth on both faces.",
-        f"**Mark the stop notches.** Set a sliding bevel to {stop_angle:g} deg from vertical. On the top of the rails, "
-        f"the stop notch runs from {fmt_in(front_top)} to {fmt_in(back_top)} from the front end; carry both lines "
-        f"down the faces with the bevel, leaning back, to the {fmt_in(notch_depth)} depth line. Hold the stop in "
-        "place to check before cutting.",
-        "**Cut the notches.** Saw the walls of each notch to the depth line (follow the bevel lines on the angled "
-        "ones), add a few kerfs between them, knock out the waste and pare the bottom flat with the chisel. "
-        "Aim for a snug push fit: test with the actual piece and pare a little at a time.",
-        f"**Dry-fit.** The lip and stop should drop in and sit {fmt_in(g)} off the table, square to the rails, "
-        f"the lip {fmt_in(g + lip_height - S)} above the rails and the stop leaning back {stop_angle:g} deg.",
-        "**Sand to 180** and ease every edge, especially the tops of the rails where the records sit, "
-        "the inside of the lip, and the top of the stop.",
-        "**Glue-up.** Glue in the notches, set the lip and stop in, check square across the diagonals and clamp "
-        "the rails lightly against them while it dries.",
-        "**Finish** with hardwax oil or a wipe-on poly, then add the pads under the rail ends.",
-    ]
+    d.step(f"**Cut the pieces:** two side rails at {fmt_in(side_len)} from {keys['side']}, the front lip at "
+           f"{fmt_in(cross_len)} from {keys['lip']}, and the back stop at {fmt_in(cross_len)} from {keys['stop']}{rip}. "
+           f"Bevel the stop's bottom edge at {stop_angle:g} deg (tilt the saw blade to {stop_angle:g} deg).",
+           focus=["Back stop"])
+    d.step(f"**Mark the lip notches.** Tape the two rails together and mark across both at once, {fmt_in(OH)} from "
+           f"the front end, {fmt_in(T)} wide. Set a marking gauge to {fmt_in(notch_depth)} and mark the depth on both faces.",
+           focus=["Side rail"])
+    d.step(f"**Mark the stop notches.** Set a sliding bevel to {stop_angle:g} deg from vertical. On top of the rails the "
+           f"notch runs from {fmt_in(front_top)} to {fmt_in(back_top)} from the front end; carry both lines down the faces, "
+           f"leaning back, to the {fmt_in(notch_depth)} depth line. Hold the stop in place to check.",
+           focus=["Side rail/left"])
+    d.step("**Cut the notches.** Saw the walls to the depth line (follow the bevel lines on the angled ones), add a few "
+           "kerfs between them, knock out the waste and pare the bottom flat. Test with the actual piece and pare "
+           "a little at a time until it's a snug push fit.", picture=False)
+    d.step("**Sand to 180** and ease every edge, especially the tops of the rails where the records sit, the inside "
+           "of the lip and the top of the stop.", picture=False)
+    d.step(f"**Lay out the rails** on a flat surface, notches up, {fmt_in(rail_spacing)} apart outside to outside.",
+           add=["Side rail"])
+    d.step(f"**Glue in the lip.** Glue in the front notches and drop the lip in. It sits {fmt_in(g)} off the table "
+           f"and stands {fmt_in(g + lip_height - S)} above the rails.",
+           add=["Front lip"], explode=(0, 0, 3.0), hardware=[("Wood glue", 1)])
+    d.step(f"**Glue in the back stop,** leaning back {stop_angle:g} deg on its bevel. Check square across the "
+           "diagonals and clamp the rails lightly against the lip and stop while the glue dries.",
+           add=["Back stop"], explode=(0, 0, 4.0), hardware=[("Wood glue", 1)])
+    d.step("**Finish** with hardwax oil or a wipe-on poly, then stick the pads under the rail ends.",
+           hardware=[("Cork or felt pads", 4)])
     d.notes = [
         f"Holds about {records} records in outer sleeves. Their bottom edges rest across the two rails "
         f"(the jackets overhang them by about {fmt_in((LP - rail_spacing) / 2)} each side), the lip "

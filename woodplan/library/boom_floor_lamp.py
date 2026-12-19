@@ -201,29 +201,39 @@ def build(footprint, pivot_low, height_adjust, height_step, setting, boom_angle,
     d.add_tool("Random orbit sander", "Sanding")
     d.add_tool("Metal drill bits and countersink (only if you drill the plate yourself)", "Steel plate holes")
 
-    d.steps = [
-        f"**Check your stock.** The plan assumes 1x stock is 3/4\" thick, 1x3 is 2-1/2\" wide, 1x4 is 3-1/2\" wide, "
-        f"and the post is {fmt_in(post)} square. Measure yours. The sleeve fit depends on the post size and the 1x thickness.",
-        "**Make the post.** Rip it square from 8/4 stock if needed, then cut it to length.",
-        f"**Cut the boom slot.** Mark a 3/4\" slot centred on the top of the post, {fmt_in(slot_depth)} deep at its low side, "
-        f"with the bottom sloping up at {boom_angle:g} degrees toward the shade side. Saw down both sides, then remove the waste "
-        "with a coping saw or chisel. Pare until the boom slides in snugly.",
-        f"**Drill the post.** On a drill press, drill the {n_holes} height holes and the boom-pin hole, all through the slot "
-        "cheeks' direction. Clamp the boom in the slot at its angle and drill its pin hole through the post holes so they line up.",
-        f"**Build the sleeve.** Rip the walls from 1x4 and cut them to {fmt_in(sleeve_h)}. Wrap the post in one layer of masking "
-        "tape for clearance and wax it, then glue the walls around it in a pinwheel. Slide the post out before the glue fully "
-        "cures; it should slide without binding. Drill the pin hole through the two drilled walls.",
-        "**Build the base.** Cut the deck from plywood and cut the sleeve opening. Wrap the deck in the hardwood band, flush at "
-        "the top, gluing the band to the plywood edges and doweling the corners. The band hangs below the deck to hide the plate.",
-        "**Set the sleeve.** Push the sleeve down through the deck until it is flush with the underside. Epoxy it in, square to "
-        "the deck (check two directions). Glue the collar pieces around it on the deck, then drive two screws up through the "
-        "deck into each collar piece.",
-        "**Stain and finish** everything except the inside of the sleeve and the post's sliding length: wax those instead "
-        "(see Finish).",
-        "**Attach the steel plate** under the deck with 4 flat-head screws. The sleeve stands on it.",
-        "**Hang the shade.** Feed the pendant cord through the strain relief in the boom tip, set the drop, and clip the cord "
-        "along the boom to the tail, where it drops to the outlet. Drop the boom in the slot, pin it, set the height, add the shade and bulb.",
-    ]
+    walls = ["Sleeve wall", "Sleeve wall, drilled"]
+    d.step(f"**Check your stock.** The plan assumes 1x stock is 3/4\" thick, 1x3 is 2-1/2\" wide, 1x4 is 3-1/2\" wide, "
+           f"and the post is {fmt_in(post)} square. Measure yours. The sleeve fit depends on the post size and the 1x "
+           "thickness.", picture=False)
+    d.step("**Make the post.** Rip it square from 8/4 stock if needed, then cut it to length.", focus=["Post"])
+    d.step(f"**Cut the boom slot.** Mark a 3/4\" slot centred on the top of the post, {fmt_in(slot_depth)} deep at its "
+           f"low side, with the bottom sloping up at {boom_angle:g} degrees toward the shade side. Saw down both sides, "
+           "then remove the waste with a coping saw or chisel. Pare until the boom slides in snugly.", focus=["Post"])
+    d.step(f"**Drill the post.** On a drill press, drill the {n_holes} height holes and the boom-pin hole, all through "
+           "the slot cheeks' direction. Clamp the boom in the slot at its angle and drill its pin hole through the "
+           "post holes so they line up.", focus=["Post", "Boom"])
+    d.step(f"**Build the sleeve.** Rip the walls from 1x4 and cut them to {fmt_in(sleeve_h)}. Wrap the post in one layer "
+           "of masking tape for clearance and wax it, then glue the walls around it in a pinwheel. Slide the post out "
+           "before the glue fully cures; it should slide without binding. Drill the pin hole through the two drilled "
+           "walls.", focus=walls, as_built=True, hardware=[("Wood glue", 1), ("Paste wax", 1)])
+    d.step("**Build the base.** Cut the deck from plywood and cut the sleeve opening. Wrap the deck in the hardwood "
+           "band, flush at the top, gluing the band to the plywood edges and doweling the corners. The band hangs below "
+           "the deck to hide the plate.", add=["Base band", "Base band end", "Base deck"],
+           hardware=[("Fluted dowels", 8), ("Wood glue", 1)])
+    d.step("**Set the sleeve.** Push the sleeve down through the deck until it is flush with the underside. Epoxy it "
+           "in, square to the deck (check two directions). Glue the collar pieces around it on the deck, then drive two "
+           "screws up through the deck into each collar piece.", add=walls + ["Collar", "Collar end"],
+           explode=(0, 0, 10), hardware=[("5-minute epoxy", 1), ("#8 x 1-1/2\" wood screws", 8)])
+    d.step("**Stain and finish** everything except the inside of the sleeve and the post's sliding length: wax those "
+           "instead (see Finish).", picture=False)
+    if plate_t > 0:
+        d.step("**Attach the steel plate** under the deck with 4 flat-head screws. The sleeve stands on it.",
+               add=["Steel plate"], explode=(0, 0, -5), view="under", hardware=[("#8 x 1\" flat-head screws", 4)])
+    d.step("**Hang the shade.** Feed the pendant cord through the strain relief in the boom tip, set the drop, and "
+           "clip the cord along the boom to the tail, where it drops to the outlet. Slide the post into the sleeve, drop "
+           "the boom in the slot, pin it, set the height, add the shade and bulb.",
+           add=["Post", "Boom", "Boom pin", "Height pin", "Pendant cord", "Shade"], explode=(0, 0, 14),
+           hardware=[("Strain-relief bushing", 1), ("Cord clips", 4), ("LED bulb", 1), ("Felt pads", 4)])
 
     st = stability.analyze(d)
     shade_pull = st.loads[0][1]

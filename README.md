@@ -79,6 +79,14 @@ to `--stain` at build time.
   so the stability check can count them.
 - `woodplan.finishes` has wood species (density, colour, whether stain blotches) and stains.
   Set `design.species`; the stain comes from `--stain` and can be changed live in the 3D tab.
+- Build steps are written with `design.step(text, ...)`, which the Instructions tab turns into
+  picture-led steps in the style of flat-pack instructions. Each step can show parts on their own
+  (`focus=[...]`, laid flat as on a bench, or where they sit with `as_built=True`), add parts to the
+  growing assembly (`add=[...]`, drawn bold over the parts already placed, pulled out by
+  `explode=(dx, dy, dz)`), list the hardware it uses (`hardware=[("Wood glue", 1)]`), look from
+  `view="front"`, `"back"` or `"under"`, or have no picture (`picture=False`). Parts are referred to
+  as `"Name"`, `"Name/tag"`, or with wildcards (`"Apron/front, *"`). Dados, notches, holes and slots
+  are cut into the pictures; each part gets a letter that matches the "What's in it" inventory.
 - `design.add_tool(tool, use)` lists the tools needed; `design.load_points` names points
   (e.g. a hanging shade) for the tip-over check.
 

@@ -13,8 +13,8 @@ import re
 from html import escape
 from pathlib import Path
 
-from . import bom, drawings, finishes, stability
-from .model import Design, Hardware, fmt_in, stadium
+from . import bom, drawings, finishes, pictures, stability
+from .model import Design, Hardware, Step, fmt_in, stadium
 
 ASSETS = Path(__file__).parent / "assets"
 
@@ -116,7 +116,49 @@ def _bom_html(p: Plan) -> str:
 
 def _instructions_html(p: Plan) -> str:
     d = p.d
-    html = ["<h2>Build steps</h2><ol class=steps>"] + [f"<li>{_inline(s)}</li>" for s in d.steps] + ["</ol>"]
+    letters = {id(inst): c.letter for c in p.items for inst in c.instances}
+    html = ["<h2>What's in it</h2><div class=inv>"]
+    for c in p.items:
+        size = (f"Ø {fmt_in(c.t)} x {fmt_in(c.l)}" if c.shape == "cylinder"
+                else f"{fmt_in(c.t)} x {fmt_in(c.w)} x {fmt_in(c.l)}")
+        html.append(f"<div class=card>{pictures.part_picture(c.instances[0], letters)}"
+                    f"<div><b class=letter>{c.letter}</b> <b>×{c.qty}</b> {escape(c.name)}"
+                    f"<div class=muted>{size}</div></div></div>")
+    bought = {}
+    for part in d.parts:
+        if d.materials[part.material].kind == "purchased":
+            bought.setdefault(part.name, []).append(part)
+    for name, ps in bought.items():
+        html.append(f"<div class=card>{pictures.part_picture(ps[0], letters)}"
+                    f"<div><b>×{len(ps)}</b> {escape(name)}<div class=muted>bought</div></div></div>")
+    html.append("</div><div class=hw>")
+    for h in d.hardware:
+        html.append(f"<div class=chip>{pictures.hardware_icon(h.description)}<b>×{h.qty}</b> {escape(h.description)}</div>")
+    html.append("</div>")
+    if d.tools:
+        html.append("<details class=tools><summary>Tools</summary><ul>"
+                    + "".join(f"<li><b>{escape(t)}</b>" + (f" — {_inline(u)}" if u else "") + "</li>" for t, u in d.tools)
+                    + "</ul></details>")
+
+    html.append("<h2>Steps</h2><div class=stepgrid>")
+    for i, (st, (old, add, focus)) in enumerate(zip(d.steps, pictures.step_parts(d, d.steps)), 1):
+        pic = pictures.step_picture(d, st, old, add, focus, letters) if isinstance(st, Step) else None
+        chips = []
+        counts: dict[str, int] = {}
+        qty = {c.letter: c.qty for c in p.items}
+        for part in (focus or add):
+            key = letters.get(id(part)) or part.name
+            counts[key] = counts.get(key, 0) + 1
+        if focus and isinstance(st, Step) and not st.as_built:   # prep steps apply to every piece of that letter
+            counts = {k: qty.get(k, n) for k, n in counts.items()}
+        for key, n in counts.items():
+            chips.append(f"<span class=chip>{'<b class=letter>' + key + '</b>' if len(key) <= 2 else escape(key)} ×{n}</span>")
+        for desc, n in (st.hardware if isinstance(st, Step) else []):
+            chips.append(f"<span class=chip>{pictures.hardware_icon(desc)}×{n} <span class=muted>{escape(desc)}</span></span>")
+        html.append(f"<div class=step><div class=num>{i}</div>" + (f"<div class=pic>{pic}</div>" if pic else "")
+                    + (f"<div class=chips>{''.join(chips)}</div>" if chips else "")
+                    + f"<p>{_inline(str(st))}</p></div>")
+    html.append("</div>")
     html += ["<h2>Finish</h2><ul>"] + [f"<li>{_inline(n)}</li>" for n in p.finish_notes] + ["</ul>"]
     stab_lines = [ln[2:] for ln in stability.report_md(p.stab).splitlines() if ln.startswith("- ")]
     html += ["<h2>Weight and stability</h2><ul>"] + [f"<li>{_inline(s)}</li>" for s in stab_lines] + ["</ul>"]
@@ -230,6 +272,23 @@ PAGE_CSS = """
   .bar span { background: #e6c999; border-right: 1px solid #a07a46; font-size: 11px; line-height: 20px; padding-left: 4px;
               white-space: nowrap; overflow: hidden; }
   ol.steps li { margin-bottom: 10px; }
+  .inv { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; }
+  .inv .card { border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px 8px; font-size: 13px; }
+  .inv svg { width: 100%; height: auto; display: block; }
+  .letter { display: inline-block; min-width: 22px; height: 22px; line-height: 20px; border: 1.5px solid #111; border-radius: 50%;
+            text-align: center; font-size: 13px; background: #fff; }
+  .hw { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0; }
+  .chip { display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--line); border-radius: 18px;
+          padding: 2px 10px 2px 4px; font-size: 13px; background: #fff; }
+  .chip svg { width: 26px; height: 26px; }
+  details.tools { margin: 8px 0 4px; } details.tools summary { cursor: pointer; font-weight: 600; }
+  .stepgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); gap: 16px; align-items: start; }
+  .step { border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px 12px; position: relative; break-inside: avoid; }
+  .step .num { font-size: 34px; font-weight: 800; line-height: 1; }
+  .step .pic svg { width: 100%; height: auto; display: block; }
+  .step .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 6px; }
+  .step p { margin: 4px 0 0; font-size: 14px; line-height: 1.45; }
+  @media (max-width: 700px) { .stepgrid { grid-template-columns: 1fr; } }
   figure { margin: 18px 0 30px; } figure svg { width: 100%; height: auto; border: 1px solid var(--line); }
   figcaption { font-size: 12px; color: var(--muted); }
   code { background: #f3efe8; padding: 1px 4px; border-radius: 3px; }

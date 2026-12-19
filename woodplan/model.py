@@ -266,6 +266,35 @@ class Hardware:
 
 
 @dataclass
+class Step:
+    """One build step, drawn as a picture in the instructions.
+
+    Parts are named as "Name" (every part with that name) or "Name/tag" (one of them).
+    * `add`: parts joined to the assembly in this step. The picture shows everything added so
+      far, with this step's parts drawn bold and labelled.
+    * `focus`: parts worked on by themselves (cutting, marking, drilling); the picture shows
+      only them, one of each, laid side by side (or in place, with `as_built`). With neither, the
+      picture shows the finished piece.
+    * `explode`: an (x, y, z) offset in inches; the new parts are drawn pulled out by it, with
+      dashed lines to where they go.
+    * `hardware`: (description, qty) shown beside the picture.
+    * `view`: "front" (from the front left, the default), "back" (from the back right) or "under".
+    * `picture`: False for a text-only step.
+    """
+    text: str
+    add: list = field(default_factory=list)
+    focus: list = field(default_factory=list)
+    hardware: list = field(default_factory=list)
+    explode: tuple | None = None
+    view: str = "front"
+    picture: bool = True
+    as_built: bool = False   # draw `focus` parts where they sit in the piece, not laid out side by side
+
+    def __str__(self):
+        return self.text
+
+
+@dataclass
 class Design:
     title: str
     description: str = ""
@@ -273,7 +302,7 @@ class Design:
     materials: dict = field(default_factory=dict)
     parts: list = field(default_factory=list)
     hardware: list = field(default_factory=list)
-    steps: list = field(default_factory=list)      # build steps (markdown strings)
+    steps: list = field(default_factory=list)      # build steps: Step, or plain markdown strings
     notes: list = field(default_factory=list)      # design notes / safety / options
     height_marks: list = field(default_factory=list)  # (z, label) shown on the front elevation
     load_points: list = field(default_factory=list)   # (label, (x, y, z)): how hard a pull here tips it
@@ -293,6 +322,20 @@ class Design:
 
     def add_tool(self, tool: str, use: str = "") -> None:
         self.tools.append((tool, use))
+
+    def step(self, text: str, **kw) -> Step:
+        st = Step(text, **kw)
+        self.steps.append(st)
+        return st
+
+    def find(self, ref: str) -> list:
+        """Parts named "Name" or "Name/tag"; the tag may use * wildcards ("Apron/front*")."""
+        from fnmatch import fnmatchcase
+        name, _, tag = ref.partition("/")
+        found = [p for p in self.parts if p.name == name and (not tag or fnmatchcase(p.tag, tag))]
+        if not found:
+            raise KeyError(f"no part {ref!r} in {self.title}")
+        return found
 
     def add_hardware(self, description: str, qty: int, notes: str = "") -> None:
         self.hardware.append(Hardware(description, qty, notes))

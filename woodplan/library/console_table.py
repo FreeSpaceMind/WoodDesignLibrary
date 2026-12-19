@@ -91,23 +91,30 @@ def build(length, height, end_overhang, side_overhang, stretcher_z, species):
     d.add_tool("Random orbit sander, 80 to 180 grit", "Construction lumber needs more sanding than hardwood")
     d.add_tool("Hand plane (optional)", "Flattening the top and removing mill marks")
 
-    d.steps = [
-        "**Choose and acclimate the lumber.** Construction lumber is often wet. Pick straight, flat boards with few knots, "
-        "and stack them indoors with spacers for 1-2 weeks before cutting. Check the 2x2s especially; if they're poor, "
-        "rip straight 2x4s in half instead (table saw).",
-        f"**Cut the frame parts** with a stop block: 4 legs at {fmt_in(leg_h)}, long aprons and stretchers at "
-        f"{fmt_in(span)}, end aprons and end rails at {fmt_in(end_len)}. Cut the top to {fmt_in(L)}.",
-        "**Sand all faces to 120 before assembly.** Mill marks and printed grade stamps are much easier to remove now.",
-        "**Drill pocket holes:** two in each end of every apron (inside face), one in each end of every stretcher and end rail (bottom face).",
-        "**Build the two end frames.** For each end, glue and screw an end apron (flush with the leg tops) and an end rail "
-        f"(bottom at {fmt_in(stretcher_z)}) between two legs. Use a spacer block to set the rail height.",
-        "**Join the end frames** with the long aprons and stretchers, flat on the floor. Check square across the diagonals "
-        "and check the legs stand on a flat floor without rocking before the glue sets.",
-        "**Cut the figure-8 recesses** in the top edges of the aprons with the Forstner bit so the fasteners sit flush.",
-        f"**Attach the top** upside down on a blanket: centre the frame, {fmt_in(end_overhang)} in from each end, and screw the "
-        "fasteners into the underside. Don't glue the top.",
-        "**Finish-sand to 180, stain and finish.** Fir is blotchy; the conditioner listed in the supplies matters.",
-    ]
+    d.step("**Choose and acclimate the lumber.** Construction lumber is often wet. Pick straight, flat boards with few "
+           "knots, and stack them indoors with spacers for 1-2 weeks before cutting. Check the 2x2s especially; if "
+           "they're poor, rip straight 2x4s in half instead (table saw).", picture=False)
+    d.step(f"**Cut the frame parts** with a stop block: 4 legs at {fmt_in(leg_h)}, long aprons and stretchers at "
+           f"{fmt_in(span)}, end aprons and end rails at {fmt_in(end_len)}. Cut the top to {fmt_in(L)}.",
+           focus=["Leg/front left", "Long apron/front", "End apron/left", "Stretcher/front", "End rail/left"])
+    d.step("**Sand all faces to 120 before assembly.** Mill marks and printed grade stamps are much easier to remove now.",
+           picture=False)
+    d.step("**Drill pocket holes:** two in each end of every apron (inside face), one in each end of every stretcher "
+           "and end rail (bottom face).", focus=["Long apron/front", "End apron/left", "Stretcher/front", "End rail/left"])
+    d.step("**Build the two end frames.** For each end, glue and screw an end apron (flush with the leg tops) and an "
+           f"end rail (bottom at {fmt_in(stretcher_z)}) between two legs. Use a spacer block to set the rail height.",
+           add=["Leg", "End apron", "End rail"], hardware=[("Pocket screws", 2 * (2 * 2 + 2)), ("Wood glue", 1)])
+    d.step("**Join the end frames** with the long aprons and stretchers, flat on the floor. Check square across the "
+           "diagonals and check the legs stand on a flat floor without rocking before the glue sets.",
+           add=["Long apron", "Stretcher"], explode=(0, -8, 0),
+           hardware=[("Pocket screws", 2 * (2 * 2 + 2)), ("Wood glue", 1)])
+    d.step("**Cut the figure-8 recesses** in the top edges of the aprons with the Forstner bit so the fasteners sit flush.",
+           focus=["Long apron", "End apron"], hardware=[("Figure-8 fasteners", n_fig8)])
+    d.step(f"**Attach the top** upside down on a blanket: centre the frame, {fmt_in(end_overhang)} in from each end, and "
+           "screw the fasteners into the underside. Don't glue the top.", add=["Top"], explode=(0, 0, 8),
+           hardware=[("Figure-8 fasteners", n_fig8)])
+    d.step("**Finish-sand to 180, stain and finish.** Fir is blotchy; the conditioner listed in the supplies matters.",
+           hardware=[("Felt pads", 4)])
     d.notes = [
         "The top is one solid 2x10. It shrinks and swells across its width with humidity; the figure-8 fasteners "
         "pivot to allow that. Screwing it down tight can split it.",

@@ -82,22 +82,29 @@ def build(inner_width, inner_length, back_height, front_height, flat, bottom_lif
     d.add_tool("4 bar clamps, 18\" or longer", "Glue-up")
     d.add_tool("Random orbit sander; router with 1/8\" roundover (optional)", "Sanding and easing the edges")
 
-    d.steps = [
-        "**Check your stock.** Sight down the 1x12s: wide boards often cup. Use the flattest for the sides, "
-        "and put any cup facing out so the clamps pull it flat.",
-        f"**Cut the parts to length:** sides {fmt_in(SL)}, back and front {fmt_in(inner_width)}.",
-        f"**Cut the slope.** Mark the front height ({fmt_in(front_height)}) on the front end of one side, and a point "
-        f"{fmt_in(flat)} from the back on the top edge. Tape the two sides together and cut the line with a guided "
-        "circular saw. Plane or sand to the line so both match.",
-        f"**Cut the bottom** from plywood, {fmt_in(inner_width)} x {fmt_in(inner_length)}, and drill the pocket holes on its underside.",
-        "**Drill the dowel holes:** two in each end of the front, three in each end of the back, and the matching "
-        "holes in the sides. Set the depth stop to 1/2\" so nothing breaks through the 3/4\" sides.",
-        "**Sand everything to 180** and dry-fit the box.",
-        f"**Glue up.** Glue and dowel the front and back between the sides, clamp, and check square across the diagonals. "
-        f"Slide in the bottom on {fmt_in(bottom_lift)} spacers so it stands just above the bench, then drive the pocket screws.",
-        "**Ease the edges**, especially the top of the sloped sides where your hands go. Stain and finish, "
-        "then add felt pads.",
-    ]
+    d.step("**Check your stock.** Sight down the 1x12s: wide boards often cup. Use the flattest for the sides, "
+           "and put any cup facing out so the clamps pull it flat.", picture=False)
+    d.step(f"**Cut the parts to length:** sides {fmt_in(SL)}, back and front {fmt_in(inner_width)}.",
+           focus=["Side/left", "Back", "Front"])
+    d.step(f"**Cut the slope.** Mark the front height ({fmt_in(front_height)}) on the front end of one side, and a point "
+           f"{fmt_in(flat)} from the back on the top edge. Tape the two sides together and cut the line with a guided "
+           "circular saw. Plane or sand to the line so both match.", focus=["Side/left", "Side/right"], as_built=True)
+    d.step(f"**Cut the bottom** from plywood, {fmt_in(inner_width)} x {fmt_in(inner_length)}, and drill the pocket "
+           "holes on its underside.", focus=["Bottom"])
+    d.step("**Drill the dowel holes:** two in each end of the front, three in each end of the back, and the matching "
+           "holes in the sides. Set the depth stop to 1/2\" so nothing breaks through the 3/4\" sides.",
+           picture=False)
+    d.step("**Sand everything to 180** and dry-fit the box.", picture=False)
+    d.step("**Start the glue-up with the left side,** inside face up.", add=["Side/left"])
+    d.step("**Glue the front and back into it,** glue and a dowel in every hole.", add=["Front", "Back"],
+           explode=(6, 0, 0), hardware=[("Dowel pins", 5), ("Wood glue", 1)])
+    d.step("**Add the other side,** clamp, and check square across the diagonals.",
+           add=["Side/right"], explode=(8, 0, 0), hardware=[("Dowel pins", 5), ("Wood glue", 1)])
+    d.step(f"**Fit the bottom.** Turn the box over, slide the bottom in on {fmt_in(bottom_lift)} spacers so it stands "
+           "just above the bench, then drive the pocket screws.",
+           add=["Bottom"], explode=(0, 0, -8), view="under", hardware=[("Pocket screws", 10)])
+    d.step("**Ease the edges**, especially the top of the sloped sides where your hands go. Stain and finish, "
+           "then add felt pads.", hardware=[("Felt pads", 4)])
     d.notes = [
         f"Capacity is about {records} records in outer sleeves (roughly 1/8\" each). A full box of LPs weighs "
         f"around {records * 0.5:.0f} lb on top of the box itself, so lift it from underneath, not by the sides.",

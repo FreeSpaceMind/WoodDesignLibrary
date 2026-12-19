@@ -116,29 +116,38 @@ def build(width, frame_height, shade_height, shelf_tops, leg, stock_t, stock_w, 
     d.add_tool("Screwdriver and wire stripper", "Wiring the socket")
 
     lv = ", ".join(f"{z - apron_h:g}\"" for z in levels + [frame_height])
-    d.steps = [
-        f"**Check your stock.** Measure the legs ({fmt_in(leg)} square) and 1x2s ({fmt_in(stock_t)} x {fmt_in(stock_w)}) "
-        "with calipers. If they differ, rerun with `--set leg=... --set stock_t=... --set stock_w=...`. "
-        "Sight down each board and reject bowed or twisted ones.",
-        "**Cut the legs** to length with a stop block so all four are identical.",
-        "**Cut the aprons and crossbar** with a stop block so all 16 aprons are identical. This matters more than the exact number.",
-        "**Drill dowel holes** in both ends of each apron and the matching holes in the legs, using a doweling jig. "
-        f"Apron bottoms sit at {lv} from the floor. Mark the legs as a set of four and label every joint.",
-        "**Cut the shelves** from plywood, notch the corners with a jigsaw or handsaw, and drill pocket holes on the underside "
-        "(2 per edge). Drill the 7/16\" hole in the center of the crossbar and a pocket hole on the underside of each end.",
-        "**Sand every part to 180 grit** before assembly and break the sharp edges.",
-        "**Build the level modules.** For each shelf, glue and screw it between a front and a back apron, flat on the bench "
-        "with the tops flush. Do the same at the top level with the crossbar between the top front and back aprons.",
-        "**Build the two side frames.** Lay two legs on the bench with their outside faces down. Glue and dowel the side aprons in place, "
-        f"resting each apron on a {fmt_in(apron_inset)} shim so it sits back from the face of the legs. "
-        "Cut spacer blocks to the gaps between levels so every apron lands in the same spot.",
-        "**Join the frames.** Stand one side frame up, glue and dowel the level modules into it, then add the second side frame. "
-        "Clamp, check square by measuring the diagonals, and drive the pocket screws from each shelf into the side aprons.",
-        "**Stain and finish** before wiring (see Finish).",
-        "**Wire it.** Pass the lamp pipe through the crossbar with a washer and locknut on each side, and assemble the socket "
-        "following the kit (the ribbed, neutral wire goes to the silver screw). Clip the cord down the inside back corner, "
-        "set the shade on top, and add felt pads and the anti-tip strap.",
-    ]
+    modules = ["Apron/front, *", "Apron/back, *", "Shelf", "Crossbar"]
+    d.step(f"**Check your stock.** Measure the legs ({fmt_in(leg)} square) and 1x2s ({fmt_in(stock_t)} x {fmt_in(stock_w)}) "
+           "with calipers. If they differ, rerun with `--set leg=... --set stock_t=... --set stock_w=...`. "
+           "Sight down each board and reject bowed or twisted ones.", picture=False)
+    d.step("**Cut the legs** to length with a stop block so all four are identical.", focus=["Leg"])
+    d.step("**Cut the aprons and crossbar** with a stop block so all 16 aprons are identical. This matters more than "
+           "the exact number.", focus=["Apron/front, level 1", "Crossbar"])
+    d.step("**Drill dowel holes** in both ends of each apron and the matching holes in the legs, using a doweling jig. "
+           f"Apron bottoms sit at {lv} from the floor. Mark the legs as a set of four and label every joint.",
+           focus=["Leg/front left", "Apron/front, level 1"])
+    d.step("**Cut the shelves** from plywood, notch the corners with a jigsaw or handsaw, and drill pocket holes on the "
+           "underside (2 per edge). Drill the 7/16\" hole in the centre of the crossbar and a pocket hole on the "
+           "underside of each end.", focus=["Shelf/level 1", "Crossbar"])
+    d.step("**Sand every part to 180 grit** before assembly and break the sharp edges.", picture=False)
+    d.step("**Build the level modules.** For each shelf, glue and screw it between a front and a back apron, flat on "
+           "the bench with the tops flush. Do the same at the top level with the crossbar between the top front and "
+           "back aprons.", focus=["Apron/front, level 1", "Apron/back, level 1", "Shelf/level 1"], as_built=True,
+           hardware=[("Pocket screws", len(levels) * 4 + 2), ("Wood glue", 1)])
+    d.step("**Build the two side frames.** Lay two legs on the bench with their outside faces down. Glue and dowel the "
+           f"side aprons in place, resting each apron on a {fmt_in(apron_inset)} shim so it sits back from the face of "
+           "the legs. Cut spacer blocks to the gaps between levels so every apron lands in the same spot.",
+           add=["Leg", "Apron/left, *", "Apron/right, *"], hardware=[("Fluted dowels", n_levels * 8), ("Wood glue", 1)])
+    d.step("**Join the frames.** Stand one side frame up, glue and dowel the level modules into it, then add the second "
+           "side frame. Clamp, check square by measuring the diagonals, and drive the pocket screws from each shelf "
+           "into the side aprons.", add=modules, explode=(0, -14, 0),
+           hardware=[("Fluted dowels", n_levels * 8), ("Pocket screws", len(levels) * 4), ("Wood glue", 1)])
+    d.step("**Stain and finish** before wiring (see Finish).", picture=False)
+    d.step("**Wire it.** Pass the lamp pipe through the crossbar with a washer and locknut on each side, and assemble "
+           "the socket following the kit (the ribbed, neutral wire goes to the silver screw). Clip the cord down the "
+           "inside back corner, set the shade on top, and add felt pads and the anti-tip strap.",
+           add=["Shade"], explode=(0, 0, 8),
+           hardware=[("Lamp wiring kit and pipe", 1), ("LED bulb", 1), ("Cord clips", 6), ("Felt pads", 4)])
     d.notes = [
         "The apron setback leaves a shadow line, so a slightly misaligned apron doesn't show.",
         "Aprons join the legs with dowels, not pocket screws, because each shelf covers the inside face of its apron "
