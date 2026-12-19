@@ -18,6 +18,15 @@ PARAMS = {
     "species": "Douglas fir",
 }
 
+# Ready-built alternatives shown on the web page ({key: (label, parameter changes)}).
+VARIANTS = {
+    "48": ("48\" long", {"length": 48.0}),
+    "60": ("60\" long", {"length": 60.0}),
+    "default": ("72\" long", {}),
+    "96": ("96\" long", {"length": 96.0}),
+    "pine": ("72\" long, pine", {"species": "Pine"}),
+}
+
 TH = 1.5                     # actual thickness of 2x stock
 TOP_W, APRON_H, LEG = 9.25, 3.5, 1.5   # 2x10, 2x4, 2x2
 
@@ -78,6 +87,13 @@ def build(length, height, end_overhang, side_overhang, stretcher_z, species):
     d.load_points = [("front edge of the top", (L / 2, 0, H))]
 
     n_fig8 = 2 * max(2, math.ceil(span / 16)) + 2
+    d.pocket_screws("Long apron", "Leg", n=2, face="inside")
+    d.pocket_screws("End apron", "Leg", n=2, face="inside")
+    d.pocket_screws("Stretcher", "Leg", n=1, face="down")
+    d.pocket_screws("End rail", "Leg", n=1, face="down")
+    d.fig8("Long apron", "Top", n=(n_fig8 - 2) // 2)
+    d.fig8("End apron", "Top", n=1)
+    d.load("Top", 15, "lamps and books")
     d.add_hardware("2-1/2\" coarse-thread pocket screws", 4 * 2 * 2 + 4 * 2, "Aprons (2 per end) and stretchers (1 per end)")
     d.add_hardware("Figure-8 tabletop fasteners, with screws", n_fig8, "About every 16\" along the long aprons, one per end apron")
     d.add_hardware("Wood glue (PVA)", 1)
@@ -96,7 +112,7 @@ def build(length, height, end_overhang, side_overhang, stretcher_z, species):
            "they're poor, rip straight 2x4s in half instead (table saw).", picture=False)
     d.step(f"**Cut the frame parts** with a stop block: 4 legs at {fmt_in(leg_h)}, long aprons and stretchers at "
            f"{fmt_in(span)}, end aprons and end rails at {fmt_in(end_len)}. Cut the top to {fmt_in(L)}.",
-           focus=["Leg/front left", "Long apron/front", "End apron/left", "Stretcher/front", "End rail/left"])
+           focus=["Leg/front left", "Long apron/front", "End apron/left", "Stretcher/front", "End rail/left"], marks=False)
     d.step("**Sand all faces to 120 before assembly.** Mill marks and printed grade stamps are much easier to remove now.",
            picture=False)
     d.step("**Drill pocket holes:** two in each end of every apron (inside face), one in each end of every stretcher "
@@ -109,7 +125,7 @@ def build(length, height, end_overhang, side_overhang, stretcher_z, species):
            add=["Long apron", "Stretcher"], explode=(0, -8, 0),
            hardware=[("Pocket screws", 2 * (2 * 2 + 2)), ("Wood glue", 1)])
     d.step("**Cut the figure-8 recesses** in the top edges of the aprons with the Forstner bit so the fasteners sit flush.",
-           focus=["Long apron", "End apron"], hardware=[("Figure-8 fasteners", n_fig8)])
+           focus=["Long apron", "End apron"], hardware=[("Figure-8 fasteners", n_fig8)], zoom="recess")
     d.step(f"**Attach the top** upside down on a blanket: centre the frame, {fmt_in(end_overhang)} in from each end, and "
            "screw the fasteners into the underside. Don't glue the top.", add=["Top"], explode=(0, 0, 8),
            hardware=[("Figure-8 fasteners", n_fig8)])

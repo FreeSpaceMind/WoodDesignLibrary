@@ -78,22 +78,6 @@ def _first_fit(pieces: list[tuple[float, str]], stock_lengths: tuple) -> list[tu
     return out
 
 
-def _shelf_pack(pieces: list[tuple[float, float]], sheet: tuple) -> int:
-    """Very simple row packing to estimate how many sheets are needed."""
-    SW, SH = max(sheet), min(sheet)
-    sheets, x, y, row_h = 1, 0.0, 0.0, 0.0
-    for w, h in sorted(((max(p), min(p)) for p in pieces), key=lambda p: -p[1]):
-        if w > SW or h > SH:
-            raise ValueError(f"panel {fmt_in(w)} x {fmt_in(h)} does not fit a {fmt_in(SW)} x {fmt_in(SH)} sheet")
-        if x + w > SW:
-            x, y, row_h = 0.0, y + row_h + KERF, 0.0
-        if y + h > SH:
-            sheets, x, y, row_h = sheets + 1, 0.0, 0.0, 0.0
-        x += w + KERF
-        row_h = max(row_h, h)
-    return sheets
-
-
 def buy_list(design: Design, items: list[CutItem]) -> list[dict]:
     out = []
     for key, mat in design.materials.items():
@@ -114,12 +98,14 @@ def buy_list(design: Design, items: list[CutItem]) -> list[dict]:
                 "note": (f"Rip parts {', '.join(rips)} to width." if rips else ""),
             })
         elif mat.kind == "sheet":
-            panels = [(c.l, c.w) for c in mine for _ in range(c.qty)]
-            n = _shelf_pack(panels, mat.sheet)
+            from .cutting import pack_sheets
+            sheets = pack_sheets([(c.l, c.w, c.letter) for c in mine for _ in range(c.qty)], mat.sheet)
+            n = len(sheets)
             out.append({
                 "material": mat,
                 "summary": f"{n} sheet{'s' if n > 1 else ''} {fmt_in(mat.sheet[0])} x {fmt_in(mat.sheet[1])}",
                 "layout": None,
+                "sheets": sheets,
                 "note": "",
             })
     for key, mat in design.materials.items():
@@ -161,6 +147,10 @@ def buy_list_md(buys: list[dict], items: list[CutItem]) -> str:
                 labels = [f"{letter} {fmt_in(L)}" for L, letter in cuts]
                 waste = bl - sum(L for L, _ in cuts) - KERF * (len(cuts) - 1)
                 lines.append(f"  - Board {i} ({fmt_ft_in(bl)}): " + " | ".join(labels) + f"  (offcut {fmt_in(waste)})")
+        for i, strips in enumerate(b.get("sheets") or [], 1):
+            lines.append(f"  - Sheet {i}: " + "; ".join(
+                f"rip {fmt_in(st['w'])}: " + " | ".join(f"{letter} {fmt_in(l)}" for _, l, _, letter, _ in st["parts"])
+                for st in strips))
     lines.append("\nBuy at least one extra board of each stock for defects, test cuts and mistakes.")
     return "\n".join(lines)
 

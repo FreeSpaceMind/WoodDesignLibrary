@@ -17,25 +17,27 @@ class Species:
     color: str          # unfinished, for the preview
     blotchy: bool       # takes stain unevenly without a conditioner
     notes: str = ""
+    modulus: float = 1.0e6   # stiffness along the grain, psi (Wood Handbook, 12% moisture); for sag checks
 
 
 _LB_FT3 = 1 / 1728
 SPECIES = {s.name.lower(): s for s in [
-    Species("Red oak", 44 * _LB_FT3, "#cf9f72", False, "Open grain; takes stain evenly and deeply."),
-    Species("White oak", 47 * _LB_FT3, "#c9a46d", False, "Takes stain well; more water-resistant than red oak."),
-    Species("Ash", 42 * _LB_FT3, "#e0c99c", False, "Oak-like grain, lighter colour."),
-    Species("Hard maple", 44 * _LB_FT3, "#ecd9b0", True, "Very blotch-prone; use a conditioner or gel stain."),
-    Species("Cherry", 35 * _LB_FT3, "#c98a5e", True, "Darkens with age; usually left natural."),
-    Species("Walnut", 38 * _LB_FT3, "#7a5236", False, "Usually left natural."),
-    Species("Poplar", 29 * _LB_FT3, "#e3d3a4", True, "Blotchy, often greenish streaks; best painted or under a gel stain."),
-    Species("Pine", 25 * _LB_FT3, "#ead6a8", True, "Soft and blotchy; use a conditioner."),
-    Species("Douglas fir", 33 * _LB_FT3, "#d9a874", True, "Strong grain contrast; stains unevenly."),
+    Species("Red oak", 44 * _LB_FT3, "#cf9f72", False, "Open grain; takes stain evenly and deeply.", modulus=1.82e+06),
+    Species("White oak", 47 * _LB_FT3, "#c9a46d", False, "Takes stain well; more water-resistant than red oak.", modulus=1.78e+06),
+    Species("Ash", 42 * _LB_FT3, "#e0c99c", False, "Oak-like grain, lighter colour.", modulus=1.74e+06),
+    Species("Hard maple", 44 * _LB_FT3, "#ecd9b0", True, "Very blotch-prone; use a conditioner or gel stain.", modulus=1.83e+06),
+    Species("Cherry", 35 * _LB_FT3, "#c98a5e", True, "Darkens with age; usually left natural.", modulus=1.49e+06),
+    Species("Walnut", 38 * _LB_FT3, "#7a5236", False, "Usually left natural.", modulus=1.68e+06),
+    Species("Poplar", 29 * _LB_FT3, "#e3d3a4", True, "Blotchy, often greenish streaks; best painted or under a gel stain.", modulus=1.58e+06),
+    Species("Pine", 25 * _LB_FT3, "#ead6a8", True, "Soft and blotchy; use a conditioner.", modulus=1.24e+06),
+    Species("Douglas fir", 33 * _LB_FT3, "#d9a874", True, "Strong grain contrast; stains unevenly.", modulus=1.95e+06),
 ]}
 
 PLYWOOD = {
     "birch": Species("Birch plywood", 42 * _LB_FT3, "#ead2a6", True, "Blotchy under stain; use a conditioner."),
     "red oak": Species("Red oak plywood", 40 * _LB_FT3, "#d2a578", False, "Matches solid red oak under stain."),
     "white oak": Species("White oak plywood", 42 * _LB_FT3, "#cba56f", False, "Matches solid white oak."),
+    "walnut": Species("Walnut plywood", 38 * _LB_FT3, "#7d5539", False, "Walnut face veneer; usually left natural."),
     "maple": Species("Maple plywood", 42 * _LB_FT3, "#ecd9b0", True, "Blotchy; use a conditioner."),
 }
 

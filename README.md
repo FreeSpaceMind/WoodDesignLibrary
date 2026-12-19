@@ -48,9 +48,27 @@ automatically. A design module defines:
 - `PARAMS`: default parameter values (overridable with `--set`)
 - `build(**params) -> Design`
 - `details(design)` (optional): enlarged detail views for the assembly sheet
+- `VARIANTS` (optional): ready-made versions for the web page, `{key: (label, {param: value})}`.
+  `build --all` builds each one; the page shows a version picker and loads a version's data
+  (`build/variants/<design>--<key>.js`) only when it is picked. `project.html` carries its
+  versions inline.
 - a docstring whose first line is the description shown by `list`
 
 A design file outside the library also works: `python3 -m woodplan build path/to/design.py`.
+
+## The page
+
+- **3D model**: wood is textured by species (ring-porous oak and ash, smooth walnut and cherry,
+  faint maple, strongly banded fir and pine), with end grain on board ends and the plies showing
+  on plywood edges; steel is brushed metal. The textures are drawn in the browser, so the page
+  stays one offline file. **See-through** makes the wood translucent to show dowels, screws and
+  figure-8 fasteners.
+- **BOM & tools**: cut list, shopping list, and to-scale **cutting diagrams** for every board and
+  sheet (sheets are broken down in rip strips, grain along each part's length).
+- **Instructions**: picture steps with holes drawn where they are drilled, and round close-ups
+  when they would be too small to read. Ends with the weight, stability and **checks**.
+- **Print packet**: the button (or the browser's Print) lays out the cut list, cutting diagrams,
+  drawings (landscape pages) and two-column steps for printing or saving as PDF.
 
 ## Stains in the 3D view
 
@@ -87,6 +105,15 @@ to `--stain` at build time.
   `view="front"`, `"back"` or `"under"`, or have no picture (`picture=False`). Parts are referred to
   as `"Name"`, `"Name/tag"`, or with wildcards (`"Apron/front, *"`). Dados, notches, holes and slots
   are cut into the pictures; each part gets a letter that matches the "What's in it" inventory.
+- Joinery is placed from where parts touch: `design.dowels("Apron", "Leg", n=2)`,
+  `design.pocket_screws("Shelf", "Apron", n=2, face="down")` (face: `inside`, `outside`, `up`,
+  `down`, `front`, `back`, `left`, `right`), `design.screws(a, b)` and `design.fig8(a, b)`. Every
+  pair of an `a` part and a `b` part that touch face to face gets the fasteners spaced along the
+  contact. Holes show in the step pictures (hide them with `Step(marks=False)` before they are
+  drilled; `zoom="pocket"` picks which holes get the close-up) and the fasteners in the 3D view.
+  Parts must not be rotated.
+- `design.load("Shelf", 20, "books")` declares what a shelf carries (lb per running foot) for the
+  sag check.
 - `design.add_tool(tool, use)` lists the tools needed; `design.load_points` names points
   (e.g. a hanging shade) for the tip-over check.
 
@@ -96,10 +123,22 @@ Every build reports the weight, the centre of gravity, the sideways push at the 
 tips the piece over, and the downward pull at each load point that tips it. The footprint is
 the outline of all parts touching the floor. These are static estimates.
 
+## Checks
+
+Each build checks:
+
+- **Sag** of loaded shelves: deflection = 5wL⁴/384EI with stiffness per species, times 1.5 for
+  creep, against 0.02" per foot of span. A shelf with a rail glued under its length is reported
+  as carried by the rail (not calculated).
+- **Dowels**: at least 1/8" of wood around each hole, and none deep enough to break through.
+- **Stock**: parts wider than their board, or using most of the longest board.
+- **Hardware**: the dowels, pocket screws and figure-8s placed in the model match the hardware list.
+
 ## Current limitations
 
 - Angled parts and profiled boards are drawn correctly; miter and bevel angles go in part notes, not their own cut-list column.
 - Profiles must be convex (no inside notches) to draw accurately.
-- Joinery (dowels, pocket holes) is described in notes and hardware, not modelled.
-- Sheet-goods layout estimates how many sheets you need; it isn't a cutting diagram.
+- Joinery shows hole positions and fasteners but isn't on the dimensioned part drawings yet.
+- Sheet layouts use rip strips, which is how you'd cut them by hand; a panel optimizer can do better on mixed sizes.
+- Wood textures are procedural approximations, not photographs.
 - Stain colours are approximations; test on offcuts.

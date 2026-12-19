@@ -23,6 +23,14 @@ PARAMS = {
     "species": "Walnut",
 }
 
+# Ready-built alternatives shown on the web page ({key: (label, parameter changes)}).
+VARIANTS = {
+    "default": ("About 50 LPs, walnut", {}),
+    "long": ("About 80 LPs", {"inner_length": 10.5}),
+    "oak": ("White oak", {"species": "White oak"}),
+    "upright": ("Steeper stop (8 deg)", {"stop_angle": 8.0}),
+}
+
 T = 0.75
 RECORD = 0.13    # inches per LP in an outer sleeve
 LP = 12.375      # LP jacket

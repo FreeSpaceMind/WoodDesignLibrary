@@ -134,7 +134,7 @@ class Camera:
         return _dot(q, self.e)
 
 
-def _part_svg(p: Part, cam: Camera, tf, offset=(0, 0, 0), style="new", others=()) -> list[str]:
+def _part_svg(p: Part, cam: Camera, tf, offset=(0, 0, 0), style="new", others=(), marks=True) -> list[str]:
     """SVG for one part: visible faces shaded, then a bold silhouette."""
     centre = tuple(a + b for a, b in zip(p.center, offset))
     open_tube = p.shape == "cylinder" and any(f.get("type") == "open_ends" for f in p.features)
@@ -165,9 +165,31 @@ def _part_svg(p: Part, cam: Camera, tf, offset=(0, 0, 0), style="new", others=()
         edge = f"stroke='{fill}' stroke-width='0.6'" if soft else f"stroke='{stroke}' stroke-width='{sw}' stroke-linejoin='round'"
         out.append(f"<polygon points='{poly}' fill='{fill}' {edge}/>")
     out += _voids_svg(p, cam, tf, offset, pale, others)
+    if marks:
+        out += _joinery_svg(p, cam, tf, offset, pale, others)
     sil = hull([tf(cam.project(tuple(a + b for a, b in zip(q, offset)))) for q in p.points(20)])
     out.append(f"<polygon points='{' '.join(f'{x:.1f},{y:.1f}' for x, y in sil)}' fill='none' "
                f"stroke='{'#b0b0b0' if pale else '#111'}' stroke-width='{0.8 if pale else 1.6}' stroke-linejoin='round'/>")
+    return out
+
+
+def _joinery_svg(p: Part, cam, tf, offset, pale, others=()) -> list[str]:
+    """Dowel holes, screw holes, pocket holes and recesses on the faces we can see."""
+    from . import joinery
+    out = []
+    for kind, c, n, along, m in joinery.marks_world(p):
+        if _dot(n, cam.e) >= -1e-6:               # the hole's mouth faces away from us
+            continue
+        outside = tuple(c[i] - n[i] * 0.05 for i in range(3))
+        if any(_contains(o, outside) for o in others):
+            continue                               # a neighbouring part covers it
+        pts = [tuple(a + b for a, b in zip(q, offset)) for q in joinery.outline(kind, c, n, along, m)]
+        poly = " ".join(f"{x:.1f},{y:.1f}" for x, y in (tf(cam.project(q)) for q in pts))
+        if kind == "recess":
+            fill, stroke = ("#e4e4e4", "#aaa") if pale else ("#bdbdbd", "#222")
+        else:
+            fill, stroke = ("#c8c8c8", "#aaa") if pale else ("#333", "#111")
+        out.append(f"<polygon points='{poly}' fill='{fill}' stroke='{stroke}' stroke-width='0.6'/>")
     return out
 
 
@@ -237,17 +259,24 @@ def _voids_svg(p: Part, cam, tf, offset, pale, others=()) -> list[str]:
 
 
 def picture(design: Design, old: list, new: list, letters: dict, *, explode=None, view="front",
-            w: int = 460, h: int = 330, labels: bool = True) -> str:
-    """Draw `old` parts pale and `new` parts bold (pulled out by `explode`), labelling the new ones."""
+            w: int = 460, h: int = 330, labels: bool = True, window=None, zoom=None, marks: bool = True) -> str:
+    """Draw `old` parts pale and `new` parts bold (pulled out by `explode`), labelling the new ones.
+
+    `window` = (world point, radius) frames just that area (for close-ups). With `zoom`, holes too
+    small to read get a round close-up inset, as in flat-pack instructions.
+    """
     cam = Camera(view)
     off = tuple(explode) if explode else (0.0, 0.0, 0.0)
     shown = [(p, (0.0, 0.0, 0.0), "old") for p in old] + [(p, off, "new") for p in new]
     pts = [cam.project(tuple(a + b for a, b in zip(q, o))) for p, o, _ in shown for q in p.points(12)]
     if explode:
         pts += [cam.project(p.center) for p in new]
+    if window:
+        c, r = window
+        pts = [cam.project(tuple(c[i] + r * (j == i) * sg for i in range(3))) for j in range(3) for sg in (-1, 1)]
     x0, x1 = min(x for x, _ in pts), max(x for x, _ in pts)
     y0, y1 = min(y for _, y in pts), max(y for _, y in pts)
-    m = 44
+    m = 4 if window else 44
     s = min((w - 2 * m) / max(x1 - x0, 1e-6), (h - 2 * m) / max(y1 - y0, 1e-6))
     ox = (w - (x1 - x0) * s) / 2 - x0 * s
     oy = (h - (y1 - y0) * s) / 2 - y0 * s
@@ -256,7 +285,7 @@ def picture(design: Design, old: list, new: list, letters: dict, *, explode=None
     body = []
     for p, o, style in sorted(shown, key=lambda t: cam.depth(tuple(a + b for a, b in zip(t[0].center, t[1])))):
         settled = [q for q, oo, _ in shown if q is not p and oo == (0.0, 0.0, 0.0)] if o == (0.0, 0.0, 0.0) else []
-        body += _part_svg(p, cam, tf, o, style, settled)
+        body += _part_svg(p, cam, tf, o, style, settled, marks)
     if explode:
         for p in new:
             a, b = tf(cam.project(tuple(x + y for x, y in zip(p.center, off)))), tf(cam.project(p.center))
@@ -264,7 +293,7 @@ def picture(design: Design, old: list, new: list, letters: dict, *, explode=None
                         "stroke-width='0.9' stroke-dasharray='5 4'/>")
 
     # One callout per letter (or name, for bought parts), pushed out from the middle of the picture.
-    seen, marks = set(), []
+    seen, bubbles = set(), []
     cx, cy = w / 2, h / 2
     for p in (new if labels else []):
         label = letters.get(id(p)) or p.name
@@ -277,13 +306,13 @@ def picture(design: Design, old: list, new: list, letters: dict, *, explode=None
         bx, by = ax + dx / d * 34, ay + dy / d * 34
         if d < 20:
             bx, by = ax + 34, ay - 30
-        marks.append([label, ax, ay, min(max(bx, 16), w - 16), min(max(by, 16), h - 16)])
-    marks.sort(key=lambda mk: mk[4])
-    for i in range(1, len(marks)):   # keep bubbles from sitting on each other
+        bubbles.append([label, ax, ay, min(max(bx, 16), w - 16), min(max(by, 16), h - 16)])
+    bubbles.sort(key=lambda mk: mk[4])
+    for i in range(1, len(bubbles)):   # keep bubbles from sitting on each other
         for j in range(i):
-            if abs(marks[i][3] - marks[j][3]) < 30 and abs(marks[i][4] - marks[j][4]) < 30:
-                marks[i][4] = min(marks[j][4] + 30, h - 14)
-    for label, ax, ay, bx, by in marks:
+            if abs(bubbles[i][3] - bubbles[j][3]) < 30 and abs(bubbles[i][4] - bubbles[j][4]) < 30:
+                bubbles[i][4] = min(bubbles[j][4] + 30, h - 14)
+    for label, ax, ay, bx, by in bubbles:
         body.append(f"<line x1='{ax:.1f}' y1='{ay:.1f}' x2='{bx:.1f}' y2='{by:.1f}' stroke='#111' stroke-width='0.8'/>")
         body.append(f"<circle cx='{ax:.1f}' cy='{ay:.1f}' r='2' fill='#111'/>")
         if len(label) <= 2:
@@ -295,11 +324,68 @@ def picture(design: Design, old: list, new: list, letters: dict, *, explode=None
             body.append(f"<rect x='{bx - tw / 2:.1f}' y='{by - 10:.1f}' width='{tw:.1f}' height='20' rx='10' fill='white' "
                         "stroke='#111' stroke-width='1.2'/>")
             body.append(f"<text x='{bx:.1f}' y='{by + 4:.1f}' font-size='11' text-anchor='middle' {FONT}>{escape(label)}</text>")
+    if zoom and marks and not window:
+        body += _zoom_inset(design, shown, cam, tf, s, letters, view, w, h, zoom)
     return (f"<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 {w} {h}' width='{w}' height='{h}'>"
             + "".join(body) + "</svg>")
 
 
-def laid_out(parts: list, letters: dict) -> list:
+_inset_ids = iter(range(10 ** 9))
+
+
+def _zoom_inset(design, shown, cam, tf, scale, letters, view, w, h, kind_pref=True, size=150):
+    """A round close-up of the first visible joinery on a new part, if it draws too small to read."""
+    from . import joinery
+    for p, o, style in shown:
+        if style != "new":
+            continue
+        for kind, c, n, along, m in joinery.marks_world(p):
+            if _dot(n, cam.e) >= -1e-6 or m["d"] * scale >= 7:
+                continue
+            if isinstance(kind_pref, str) and kind != kind_pref:
+                continue
+            cw = tuple(a + b for a, b in zip(c, o))
+            body = picture(design, [], [p], letters, view=view, w=size, h=size, labels=False,
+                           window=(c, 2.2 + 2 * m["d"]), zoom=False)
+            inner = body[body.index(">") + 1:-len("</svg>")]
+            k = next(_inset_ids)
+            ix, iy = w - size - 4, 4
+            px_, py_ = tf(cam.project(cw))
+            r = size / 2 - 2
+            cx, cy = ix + size / 2, iy + size / 2
+            dx, dy = px_ - cx, py_ - cy
+            dd = math.hypot(dx, dy) or 1
+            return [f"<line x1='{px_:.1f}' y1='{py_:.1f}' x2='{cx + dx / dd * r:.1f}' y2='{cy + dy / dd * r:.1f}' "
+                    "stroke='#111' stroke-width='0.9'/>",
+                    f"<circle cx='{px_:.1f}' cy='{py_:.1f}' r='9' fill='none' stroke='#111' stroke-width='1.2'/>",
+                    f"<clipPath id='zc{k}'><circle cx='{size / 2}' cy='{size / 2}' r='{r:.1f}'/></clipPath>",
+                    f"<circle cx='{cx:.1f}' cy='{cy:.1f}' r='{r:.1f}' fill='white'/>",
+                    f"<svg x='{ix}' y='{iy}' width='{size}' height='{size}' viewBox='0 0 {size} {size}'>"
+                    f"<g clip-path='url(#zc{k})'>{inner}</g></svg>",
+                    f"<circle cx='{cx:.1f}' cy='{cy:.1f}' r='{r:.1f}' fill='none' stroke='#111' stroke-width='1.6'/>"]
+    return []
+
+
+def _bench_pose(p: Part, prefer=None) -> Part:
+    """Turn a part to lie flat on the bench, with its pocket holes or recesses (else drilled holes) facing up."""
+    import dataclasses
+    from . import joinery
+    best, best_score = p, None
+    for k, rot in enumerate([[], [("x", 90)], [("x", -90)], [("x", 180)], [("y", 90)], [("y", -90)]]):
+        q = dataclasses.replace(p, rotate=rot, pivot=p.origin) if rot else p
+        lo, hi = q.bounds(2)
+        flat = hi - lo < min(p.size) + 1e-3
+        up = [kind for kind, _, n, _, _ in joinery.marks_world(q) if n[2] < -0.9]
+        lx = q.bounds(0)
+        along_x = lx[1] - lx[0] > p.size[p.length_axis] - 1e-3
+        face = (prefer,) if isinstance(prefer, str) else ("pocket", "recess")
+        score = (4 * any(kd in face for kd in up) + 2 * flat + any(kd == "bore" for kd in up), along_x, -k)
+        if best_score is None or score > best_score:
+            best, best_score = q, score
+    return best
+
+
+def laid_out(parts: list, letters: dict, prefer=None) -> list:
     """One part per letter, laid flat side by side as if on a bench (for cutting and marking steps)."""
     import dataclasses
     seen, out, y = set(), [], 0.0
@@ -308,11 +394,7 @@ def laid_out(parts: list, letters: dict) -> list:
         if key in seen:
             continue
         seen.add(key)
-        q = p
-        thin = min((0, 1), key=lambda i: p.size[i])
-        if not p.rotate and p.size[2] > 1.5 * p.size[thin]:
-            # parts standing up or on edge lie down, flat face on the bench
-            q = dataclasses.replace(p, rotate=[("y", 90) if thin == 0 else ("x", 90)], pivot=p.origin)
+        q = p if p.rotate else _bench_pose(p, prefer)
         lo = [q.bounds(i)[0] for i in range(3)]
         hi = [q.bounds(i)[1] for i in range(3)]
         q = dataclasses.replace(q, origin=(q.origin[0] - lo[0], q.origin[1] - lo[1] + y, q.origin[2] - lo[2]),
@@ -342,11 +424,12 @@ def step_picture(design: Design, st: Step, old: list, add: list, focus: list, le
         return None
     if focus:
         letters = dict(letters)   # laid_out adds the copies' letters; keep them out of the caller's map
-        shown = focus if st.as_built else laid_out(focus, letters)
-        return picture(design, [], shown, letters, view=st.view)
+        shown = focus if st.as_built else laid_out(focus, letters, st.zoom)
+        zoom = True if st.zoom is None else st.zoom
+        return picture(design, [], shown, letters, view=st.view, zoom=zoom, marks=st.marks)
     if add:
-        return picture(design, old, add, letters, explode=st.explode, view=st.view)
-    return picture(design, [], design.parts, letters, view=st.view, labels=False)
+        return picture(design, old, add, letters, explode=st.explode, view=st.view, zoom=st.zoom, marks=st.marks)
+    return picture(design, [], design.parts, letters, view=st.view, labels=False, marks=st.marks)
 
 
 def part_picture(p: Part, letters: dict, w: int = 200, h: int = 130) -> str:
@@ -359,7 +442,7 @@ def part_picture(p: Part, letters: dict, w: int = 200, h: int = 130) -> str:
     s = min((w - 2 * m) / max(x1 - x0, 1e-6), (h - 2 * m) / max(y1 - y0, 1e-6))
     ox = (w - (x1 - x0) * s) / 2 - x0 * s
     oy = (h - (y1 - y0) * s) / 2 - y0 * s
-    body = _part_svg(p, cam, lambda q: (ox + q[0] * s, oy + q[1] * s))
+    body = _part_svg(p, cam, lambda q: (ox + q[0] * s, oy + q[1] * s), marks=False)
     return f"<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 {w} {h}' width='{w}' height='{h}'>{''.join(body)}</svg>"
 
 

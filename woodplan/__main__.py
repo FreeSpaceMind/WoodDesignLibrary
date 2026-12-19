@@ -15,7 +15,7 @@ import argparse
 from pathlib import Path
 
 from . import finishes, library
-from .output import build_all, build_library
+from .output import Plan, build_all, build_library, design_payload
 
 
 def _coerce(default, value: str):
@@ -27,18 +27,47 @@ def _coerce(default, value: str):
 
 
 def build_one(name: str, out: Path | None, sets: list[str], stain: str | None):
+    """Build a design (and its ready-made variants, unless parameters were overridden).
+
+    Returns (written files, page payload, variant payloads).
+    """
     mod = library.load(name)
-    params = dict(getattr(mod, "PARAMS", {}))
+    base = dict(getattr(mod, "PARAMS", {}))
+    params = dict(base)
     for kv in sets:
         k, v = kv.split("=", 1)
         if k not in params:
             raise SystemExit(f"unknown parameter {k!r}; {Path(name).stem} has: {', '.join(params)}")
         params[k] = _coerce(params[k], v)
-    design = mod.build(**params)
-    design.stain = finishes.stain(stain).name if stain else design.stain
-    details = mod.details(design) if hasattr(mod, "details") else None
-    out = out or Path("build") / Path(name).stem
-    return build_all(design, out, details, Path(name).stem)
+    design_id = Path(name).stem
+
+    def make(p):
+        design = mod.build(**p)
+        design.stain = finishes.stain(stain).name if stain else design.stain
+        return design, (mod.details(design) if hasattr(mod, "details") else None)
+
+    variants = dict(getattr(mod, "VARIANTS", {})) if not sets else {}
+    if variants and "default" not in variants:
+        variants = {"default": ("Default", {}), **variants}
+    extra = []
+    for key, (label, changes) in variants.items():
+        if key == "default":
+            continue
+        try:
+            design, details = make({**base, **changes})
+        except ValueError as e:
+            print(f"warning: {design_id} variant {key!r} skipped: {e}")
+            continue
+        payload = design_payload(f"{design_id}--{key}", Plan(design, details))
+        payload.update(id=design_id, variant=key)
+        extra.append(payload)
+    built = {"default"} | {v["variant"] for v in extra}
+    design, details = make(params)
+    out = out or Path("build") / design_id
+    files, payload = build_all(design, out, details, design_id,
+                               variants=[{"key": k, "label": lab} for k, (lab, _) in variants.items() if k in built],
+                               variant_payloads=extra)
+    return files, payload, extra
 
 
 def main():
@@ -71,15 +100,16 @@ def main():
             print(f"{k:16} {v}")
     elif a.cmd == "build":
         if a.all:
-            payloads = []
+            payloads, extra = [], []
             for n in library.names():
-                files, payload = build_one(n, None, [], a.stain)
+                files, payload, variants = build_one(n, None, [], a.stain)
                 payloads.append(payload)
+                extra += variants
                 for f in files:
                     print(f)
-            print(build_library(Path("build"), payloads))
+            print(build_library(Path("build"), payloads, extra))
         elif a.design:
-            files, _ = build_one(a.design, a.out, a.set, a.stain)
+            files, _, _ = build_one(a.design, a.out, a.set, a.stain)
             for f in files:
                 print(f)
         else:

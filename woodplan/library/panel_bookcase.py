@@ -22,6 +22,16 @@ PARAMS = {
     "species": "White oak",
 }
 
+# Ready-built alternatives shown on the web page ({key: (label, parameter changes)}).
+VARIANTS = {
+    "default": ("32\" wide, 60\" tall, 5 shelves", {}),
+    "small": ("24\" wide, 48\" tall, 4 shelves", {"width": 24.0, "height": 48.0, "shelves": 4}),
+    "tall": ("32\" wide, 72\" tall, 6 shelves", {"height": 72.0, "shelves": 6}),
+    "wide": ("40\" wide, 60\" tall", {"width": 40.0}),
+    "steel": ("With steel rods", {"steel_rods": True}),
+    "walnut": ("Walnut", {"species": "Walnut"}),
+}
+
 T = 0.75            # plywood
 DEPTH = 11.875      # four rips from a 48" sheet with 1/8" kerfs
 DADO = 0.25         # dado depth
@@ -132,6 +142,10 @@ def build(width, height, shelves, lp_shelf, radius, ears, hand_slots, steel_rods
                        shape="cylinder", grain="x", group="steel"))
 
     d.height_marks = [(z + T, f"shelf {i + 1}") for i, z in enumerate(zs)]
+    d.load("Shelf", 20, "hardcover books")
+
+    for rail in ("Kick rail", "Wall rail") + (("Back rail",) if mid is not None else ()):
+        d.pocket_screws(rail, "Side", n=2, face="back")
 
     nr = len(rod_zs)
     if steel_rods:

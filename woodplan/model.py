@@ -136,6 +136,7 @@ class Part:
     profile: list | None = None  # prism outline [(u, v), ...] on the length x width face
     rotate: list = field(default_factory=list)  # [(axis, degrees), ...]
     pivot: tuple | None = None   # world point to rotate about; default = part center
+    joinery: list = field(default_factory=list)  # holes and recesses from Design.dowels() etc.
 
     @property
     def length_axis(self) -> int:
@@ -289,6 +290,9 @@ class Step:
     view: str = "front"
     picture: bool = True
     as_built: bool = False   # draw `focus` parts where they sit in the piece, not laid out side by side
+    marks: bool = True       # draw joinery holes (False for steps before they are drilled)
+    zoom: str | bool | None = None  # close-up of small holes: None = auto on focus steps, False = never,
+                                    # or "pocket" / "bore" / "recess" to pick which holes to show
 
     def __str__(self):
         return self.text
@@ -309,6 +313,8 @@ class Design:
     tools: list = field(default_factory=list)      # (tool, what it's used for)
     species: str | None = None    # main wood, used for finishing advice
     stain: str | None = None      # set by the CLI / output stage
+    joints: list = field(default_factory=list)     # fasteners for the 3D view, from dowels(), pocket_screws() ...
+    loads: list = field(default_factory=list)      # (part ref, lb per running foot, what) for the sag check
 
     def add_material(self, m: Material) -> Material:
         self.materials[m.key] = m
@@ -336,6 +342,27 @@ class Design:
         if not found:
             raise KeyError(f"no part {ref!r} in {self.title}")
         return found
+
+    def load(self, ref: str, lb_per_ft: float, what: str = "books") -> None:
+        """Declare what a shelf carries, for the sag check (20 lb per foot is a shelf of hardcover books)."""
+        self.loads.append((ref, lb_per_ft, what))
+
+    # Joinery: found from where the parts touch. See woodplan.joinery.
+    def dowels(self, a: str, b: str, n: int = 2, d: float = 0.25, length: float = 1.25):
+        from . import joinery
+        joinery.dowels(self, a, b, n, d, length)
+
+    def pocket_screws(self, a: str, b: str, n: int = 2, face: str = "inside", screw: float = 1.25):
+        from . import joinery
+        joinery.pocket_screws(self, a, b, n, face, screw)
+
+    def screws(self, a: str, b: str, n: int = 2, length: float = 1.5):
+        from . import joinery
+        joinery.screws(self, a, b, n, length)
+
+    def fig8(self, a: str, b: str, n: int = 2, face: str = "inside"):
+        from . import joinery
+        joinery.fig8(self, a, b, n, face=face)
 
     def add_hardware(self, description: str, qty: int, notes: str = "") -> None:
         self.hardware.append(Hardware(description, qty, notes))

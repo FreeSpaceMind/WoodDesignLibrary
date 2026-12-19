@@ -19,6 +19,14 @@ PARAMS = {
     "species": "Red oak",
 }
 
+# Ready-built alternatives shown on the web page ({key: (label, parameter changes)}).
+VARIANTS = {
+    "default": ("46\" frame, three shelves", {}),
+    "short": ("36\" frame, two shelves", {"frame_height": 36.0, "shade_height": 12.0, "shelf_tops": [3.0, 18.0]}),
+    "wide": ("14\" square", {"width": 14.0}),
+    "walnut": ("Walnut", {"species": "Walnut"}),
+}
+
 
 def build(width, frame_height, shade_height, shelf_tops, leg, stock_t, stock_w, panel_t, apron_inset, species):
     W = D = width
@@ -34,7 +42,8 @@ def build(width, frame_height, shade_height, shelf_tops, leg, stock_t, stock_w, 
 
     d = Design(
         title="Shelf Floor Lamp",
-        description=("Square tower lamp with three open shelves and a box shade. "
+        description=(f"Square tower lamp with {['no', 'one', 'two', 'three', 'four', 'five'][min(len(levels), 5)]} "
+                     "open shelves and a box shade. "
                      f"Solid {sp.name.lower()} frame, {ply.name.lower()} shelves."),
         species=sp.name,
         params=dict(width=width, frame_height=frame_height, shade_height=shade_height,
@@ -89,6 +98,12 @@ def build(width, frame_height, shade_height, shelf_tops, leg, stock_t, stock_w, 
     d.height_marks = [(z, "shelf") for z in levels] + [(frame_height, "frame top"),
                                                        (frame_height + shade_height, "shade top")]
 
+    # --- joinery
+    d.dowels("Apron", "Leg", n=2)
+    d.pocket_screws("Shelf", "Apron", n=2, face="down")
+    d.pocket_screws("Crossbar", "Apron", n=1, face="down")
+    d.load("Shelf", 20, "books")
+
     # --- hardware
     n_levels = len(levels) + 1
     d.add_hardware("1/4\" x 1-1/4\" fluted dowels", n_levels * 4 * 2 * 2, "Aprons to legs; buy a bag of 100")
@@ -120,9 +135,9 @@ def build(width, frame_height, shade_height, shelf_tops, leg, stock_t, stock_w, 
     d.step(f"**Check your stock.** Measure the legs ({fmt_in(leg)} square) and 1x2s ({fmt_in(stock_t)} x {fmt_in(stock_w)}) "
            "with calipers. If they differ, rerun with `--set leg=... --set stock_t=... --set stock_w=...`. "
            "Sight down each board and reject bowed or twisted ones.", picture=False)
-    d.step("**Cut the legs** to length with a stop block so all four are identical.", focus=["Leg"])
-    d.step("**Cut the aprons and crossbar** with a stop block so all 16 aprons are identical. This matters more than "
-           "the exact number.", focus=["Apron/front, level 1", "Crossbar"])
+    d.step("**Cut the legs** to length with a stop block so all four are identical.", focus=["Leg"], marks=False)
+    d.step(f"**Cut the aprons and crossbar** with a stop block so all {4 * n_levels} aprons are identical. This matters more than "
+           "the exact number.", focus=["Apron/front, level 1", "Crossbar"], marks=False)
     d.step("**Drill dowel holes** in both ends of each apron and the matching holes in the legs, using a doweling jig. "
            f"Apron bottoms sit at {lv} from the floor. Mark the legs as a set of four and label every joint.",
            focus=["Leg/front left", "Apron/front, level 1"])

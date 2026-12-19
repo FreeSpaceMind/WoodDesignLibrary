@@ -34,6 +34,14 @@ PARAMS = {
     "species": "Red oak",
 }
 
+# Ready-built alternatives shown on the web page ({key: (label, parameter changes)}).
+VARIANTS = {
+    "default": ("28\" reach, steel plate", {}),
+    "short": ("20\" reach", {"reach": 20.0}),
+    "noplate": ("No steel plate", {"plate_t": 0.0}),
+    "walnut": ("Walnut", {"species": "Walnut"}),
+}
+
 T = 0.75             # actual thickness of 1x stock
 W3, W4 = 2.5, 3.5    # actual widths of 1x3 and 1x4
 CLEAR = 1 / 16       # total sliding clearance of the post in the sleeve
@@ -173,6 +181,11 @@ def build(footprint, pivot_low, height_adjust, height_step, setting, boom_angle,
                     shade=f"{shade_d:g}\" x {shade_h:g}\" drum, {shade_drop:g}\" below boom",
                     post=f"{fmt_in(post)} square", sleeve_h=sleeve_h,
                     steel_plate=fmt_in(plate_t) if plate_t else "none", species=sp.name)
+
+    # ------------------------------------------------------------- joinery
+    d.dowels("Base band end", "Base band", n=2)
+    d.screws("Base deck", "Collar", n=2)
+    d.screws("Base deck", "Collar end", n=2)
 
     # ------------------------------------------------------------- hardware
     d.add_hardware("#8 x 1-1/2\" wood screws", 8, "Up through the deck into the collar, two per piece")

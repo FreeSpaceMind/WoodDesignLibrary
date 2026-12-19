@@ -13,7 +13,7 @@ import re
 from html import escape
 from pathlib import Path
 
-from . import bom, drawings, finishes, pictures, stability
+from . import bom, checks, cutting, drawings, finishes, joinery, pictures, stability
 from .model import Design, Hardware, Step, fmt_in, stadium
 
 ASSETS = Path(__file__).parent / "assets"
@@ -30,6 +30,7 @@ class Plan:
         self.finish_notes, supplies = finishes.finish_advice(design)
         self.supplies = [Hardware(*s) for s in supplies]
         self.stab = stability.analyze(design)
+        self.checks = checks.run(design, self.items)
         n_parts = drawings.parts_sheet_count(self.items)
         total = 1 + n_parts
         self.sheets = {"sheet1-assembly.svg": drawings.assembly_sheet(design, total, details)}
@@ -60,6 +61,8 @@ def plan_md(p: Plan) -> str:
         out += ["## Build steps", ""] + [f"{i}. {s}" for i, s in enumerate(d.steps, 1)] + [""]
     out += ["## Finish", ""] + [f"- {n}" for n in p.finish_notes] + [""]
     out += ["## Weight and stability", "", stability.report_md(p.stab), ""]
+    if p.checks:
+        out += ["## Checks", "", checks.report_md(p.checks), ""]
     if d.notes:
         out += ["## Notes", ""] + [f"- {n}" for n in d.notes] + [""]
     return "\n".join(out)
@@ -95,18 +98,15 @@ def _bom_html(p: Plan) -> str:
         m = b["material"]
         html.append(f"<li><b>{escape(m.description)}</b>: {escape(b['summary'])}"
                     + (f"<div class=muted>{_inline(b['note'])}</div>" if b["note"] else ""))
-        if b["layout"]:
-            html.append("<div class=boards>")
-            for bl, cuts in b["layout"]:
-                used = 0.0
-                segs = []
-                for L, letter in cuts:
-                    segs.append(f"<span style='width:{L / bl * 100:.2f}%' title='{letter} {fmt_in(L)}'>{letter} {fmt_in(L)}</span>")
-                    used += L + bom.KERF
-                html.append(f"<div class=board><em>{bl / 12:g}'</em><div class=bar>{''.join(segs)}</div></div>")
-            html.append("</div>")
         html.append("</li>")
     html.append("</ul><p class=muted>Buy at least one extra board of each stock for defects, test cuts and mistakes.</p>")
+    diag = cutting.diagrams(p.buys, p.items)
+    if diag:
+        html.append("<h2>Cutting diagrams</h2><p class=muted>To scale. Each part is marked with its cut-list letter; "
+                    "hatched areas are waste. Parts narrower than the board are ripped to width. "
+                    "On sheets the face grain runs left to right and dashed lines are the rip cuts, made first.</p>")
+        for head, svg in diag:
+            html.append(f"<div class=cutting><h3>{escape(head)}</h3>{svg}</div>")
     hw = [[h.qty, escape(h.description), _inline(h.notes)] for h in d.hardware + p.supplies]
     html += ["<h3>Hardware and supplies</h3>", _table(["Qty", "Item", "Notes"], hw, numeric=(0,))]
     if d.tools:
@@ -163,9 +163,24 @@ def _instructions_html(p: Plan) -> str:
     stab_lines = [ln[2:] for ln in stability.report_md(p.stab).splitlines() if ln.startswith("- ")]
     html += ["<h2>Weight and stability</h2><ul>"] + [f"<li>{_inline(s)}</li>" for s in stab_lines] + ["</ul>"]
     html.append("<p class=muted>Static estimates. Anything under about 5 lb deserves an anti-tip strap or a heavier base.</p>")
+    if p.checks:
+        icon = {"ok": "<span class='ck ok'>&#10003;</span>", "warn": "<span class='ck warn'>!</span>",
+                "info": "<span class='ck info'>i</span>"}
+        html += ["<h2>Checks</h2><ul class=checks>"] + [
+            f"<li>{icon[f['level']]}<b>{escape(f['title'])}.</b> {_inline(f['text'])}</li>" for f in p.checks] + ["</ul>"]
     if d.notes:
         html += ["<h2>Notes</h2><ul>"] + [f"<li>{_inline(n)}</li>" for n in d.notes] + ["</ul>"]
     return "".join(html)
+
+
+def _figure(m) -> str:
+    """Which grain pattern the 3D view draws for a material."""
+    t = m.description.lower()
+    if m.kind == "purchased":
+        return "steel" if any(k in t for k in ("steel", "nut", "rod", "plate")) else ""
+    fig = ("oak" if "oak" in t or "ash" in t else "walnut" if "walnut" in t or "cherry" in t
+           else "fir" if "fir" in t or "pine" in t else "maple")
+    return ("ply-" if m.kind == "sheet" else "") + fig
 
 
 def design_payload(design_id: str, p: Plan) -> dict:
@@ -185,6 +200,11 @@ def design_payload(design_id: str, p: Plan) -> dict:
             "profile": part.profile, "depth": part.size[part.axes[2]],
             "holes": [stadium(f["a"], f["b"], f["d"]) for f in part.features if f.get("type") == "slot"],
             "color": m.color, "opacity": m.opacity, "glow": m.glow, "stainable": m.takes_stain, "group": part.group,
+            "figure": _figure(m), "thick": part.axes[2] if part.shape != "prism" else 2,
+            "grain": part.length_axis if part.shape != "prism" else 0,
+            "marks": [{"kind": kind, "pts": [[round(x - n[i] * 0.012, 4) for i, x in enumerate(q)]
+                                             for q in joinery.outline(kind, c, n, al, mk)]}
+                      for kind, c, n, al, mk in joinery.marks_world(part)],
         })
 
     def unique_ids(svg, k):  # several SVGs share one page, so their marker/clip ids must not collide
@@ -197,7 +217,7 @@ def design_payload(design_id: str, p: Plan) -> dict:
         "stain": finishes.stain(d.stain).name,
         "thumb": re.sub(r"<defs>.*?</defs>", "", drawings.thumbnail(d)),
         "groups": sorted({x.group for x in d.parts}),
-        "model": {"parts": parts},
+        "model": {"parts": parts, "joints": d.joints},
         "bom": f"<p>{_inline(d.description)}</p>" + _bom_html(p),
         "drawings": sheets,
         "instructions": _instructions_html(p),
@@ -217,6 +237,7 @@ PAGE_CSS = """
   .btn.on { background: var(--ink); color: #fff; border-color: var(--ink); }
   .btn.small { padding: 2px 8px; font-size: 12px; }
   nav { display: flex; gap: 4px; margin-left: auto; }
+  #variant { border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; background: #fff; max-width: 260px; }
   #home { max-width: 1200px; margin: 0 auto; padding: 24px; }
   #home h2 { border: none; margin: 4px 0 4px; font-size: 22px; }
   .search { margin: 10px 0 20px; padding: 8px 12px; width: 320px; max-width: 100%; border: 1px solid var(--line); border-radius: 6px; }
@@ -266,11 +287,7 @@ PAGE_CSS = """
   th { background: #faf8f4; } td.n, th.n { text-align: right; }
   .muted { color: var(--muted); font-size: 12px; }
   ul.buy { padding-left: 18px; } ul.buy li { margin-bottom: 10px; }
-  .board { display: flex; align-items: center; gap: 8px; margin: 3px 0; } .board em { width: 28px; color: var(--muted); font-size: 12px; }
-  .bar { flex: 1; display: flex; gap: 2px; background: repeating-linear-gradient(45deg,#eee,#eee 4px,#f8f8f8 4px,#f8f8f8 8px);
-         border: 1px solid #ccc; height: 22px; border-radius: 3px; overflow: hidden; }
-  .bar span { background: #e6c999; border-right: 1px solid #a07a46; font-size: 11px; line-height: 20px; padding-left: 4px;
-              white-space: nowrap; overflow: hidden; }
+  .cutting svg { display: block; max-width: 100%; height: auto; margin: 4px 0 10px; }
   ol.steps li { margin-bottom: 10px; }
   .inv { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; }
   .inv .card { border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px 8px; font-size: 13px; }
@@ -289,14 +306,41 @@ PAGE_CSS = """
   .step .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 6px; }
   .step p { margin: 4px 0 0; font-size: 14px; line-height: 1.45; }
   @media (max-width: 700px) { .stepgrid { grid-template-columns: 1fr; } }
+  ul.checks { list-style: none; padding: 0; } ul.checks li { margin: 6px 0; padding-left: 28px; position: relative; }
+  .ck { position: absolute; left: 0; top: 1px; width: 20px; height: 20px; border-radius: 50%; text-align: center;
+        font-weight: 700; font-size: 12px; line-height: 20px; color: #fff; }
+  .ck.ok { background: #4c8a4a; } .ck.warn { background: #c0632b; } .ck.info { background: #7a6f63; }
   figure { margin: 18px 0 30px; } figure svg { width: 100%; height: auto; border: 1px solid var(--line); }
   figcaption { font-size: 12px; color: var(--muted); }
   code { background: #f3efe8; padding: 1px 4px; border-radius: 3px; }
   .hidden { display: none !important; }
+  .print-only { display: none; }
   @media print {
-    header nav, header .btn, #tab-3d, #home { display: none !important; }
-    section.tab { display: block !important; } header { position: static; }
-    figure { page-break-before: always; } figure svg { border: none; }
+    @page { size: letter; margin: 0.45in; }
+    @page sheet { size: letter landscape; margin: 0.35in; }
+    html, body { height: auto; font-size: 11px; }
+    * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    header nav, header .btn, #variant, #tab-3d, #home, details.tools { display: none !important; }
+    .print-only { display: inline; }
+    header { position: static; border-bottom: 2px solid var(--ink); padding: 0 0 6px; min-height: 0; }
+    header h1 { font-size: 20px; }
+    header .meta { display: block !important; width: 100%; font-size: 12px; }
+    section.tab { display: block !important; break-before: page; }
+    #tab-bom { break-before: auto; }
+    .doc { max-width: none; padding: 0; }
+    h2 { margin: 16px 0 8px; break-after: avoid; } h3, h2 + p { break-after: avoid; }
+    .cutting { break-inside: avoid; }
+    tr, li, .cutting svg, .inv .card { break-inside: avoid; }
+    thead { display: table-header-group; }
+    #tab-drawings figure { page: sheet; break-before: page; margin: 0; }
+    #tab-drawings figure svg { border: none; width: 100%; height: auto; max-height: 7.4in; }
+    #tab-drawings figure:first-child { break-before: auto; }
+    .stepgrid { grid-template-columns: 1fr 1fr; gap: 10px; }
+    .step { break-inside: avoid; padding: 6px 10px 8px; }
+    .step .num { font-size: 24px; }
+    .step p { font-size: 11px; }
+    .inv { grid-template-columns: repeat(4, 1fr); }
+    .card:hover { box-shadow: none; transform: none; }
   }
 """
 
@@ -395,13 +439,48 @@ function renderHome(filter = '') {
   $('#grid').innerHTML = LIB.filter((d) => (d.title + ' ' + d.description + ' ' + d.species).toLowerCase().includes(f))
     .map((d) => `<div class="card" data-id="${d.id}"><div class="thumb">${d.thumb}</div><div class="body">
       <h3>${d.title}</h3><p>${d.description}</p>
-      <div class="facts">${d.size} · ~${d.weight} lb · ${d.nparts} parts${d.species ? ' · ' + d.species : ''}</div></div></div>`).join('')
+      <div class="facts">${d.size} · ~${d.weight} lb · ${d.nparts} parts${d.species ? ' · ' + d.species : ''}${(d.variants || []).length > 1 ? ' · ' + d.variants.length + ' versions' : ''}</div></div></div>`).join('')
     || '<p class="muted">No designs match.</p>';
-  for (const c of document.querySelectorAll('.card')) c.onclick = () => go(c.dataset.id, '3d');
+  for (const c of document.querySelectorAll('.card')) c.onclick = () => go(c.dataset.id, '3d', 'default');
+}
+
+// ------------------------------------------------------------- variants
+// Ready-made versions of a design. project.html carries them inline; library.html loads
+// variants/<id>--<key>.js the first time one is picked.
+const VAR = window.WOODPLAN_VARIANTS || {};
+const waiting = {};
+window.WOODPLAN_ADD_VARIANT = (p) => {
+  const k = p.id + '--' + p.variant;
+  VAR[k] = p;
+  (waiting[k] || []).forEach((f) => f(p));
+  delete waiting[k];
+};
+function getVariant(d, key) {
+  if (!key || key === 'default' || !(d.variants || []).some((v) => v.key === key)) return Promise.resolve(d);
+  const k = d.id + '--' + key;
+  if (VAR[k]) return Promise.resolve(VAR[k]);
+  return new Promise((resolve, reject) => {
+    (waiting[k] = waiting[k] || []).push(resolve);
+    if (waiting[k].length > 1) return;
+    const sc = document.createElement('script');
+    sc.src = `variants/${k}.js`;
+    sc.onerror = () => { delete waiting[k]; reject(new Error('Could not load ' + sc.src)); };
+    document.head.appendChild(sc);
+  });
+}
+function renderVariants(base, p) {
+  const sel = $('#variant');
+  const vs = base.variants || [];
+  sel.classList.toggle('hidden', vs.length < 2);
+  sel.innerHTML = vs.map((v) => `<option value="${v.key}">${v.label}</option>`).join('');
+  sel.value = p.variant || 'default';
+  const v = vs.find((x) => x.key === (p.variant || 'default'));
+  $('#variant-label').textContent = vs.length > 1 && v ? 'Version: ' + v.label : '';
 }
 
 function showDesign(d, tab) {
-  if (!current || current.id !== d.id) {
+  const vkey = (x) => x.id + '--' + (x.variant || 'default');
+  if (!current || vkey(current) !== vkey(d)) {
     current = d;
     $('#title').textContent = d.title;
     $('#meta').textContent = `${d.size} (W x D x H) · about ${d.weight} lb`;
@@ -415,11 +494,12 @@ function showDesign(d, tab) {
     window.woodplan.load(d.model);
     renderStainUI(); applyStain();
   }
+  renderVariants(LIB.find((x) => x.id === d.id) || d, d);
   $('#home').classList.add('hidden');
   $('#lib-btn').classList.toggle('hidden', single);
   $('#design-nav').classList.remove('hidden');
   $('#meta').classList.remove('hidden');
-  for (const b of document.querySelectorAll('#design-nav button')) b.classList.toggle('on', b.dataset.tab === tab);
+  for (const b of document.querySelectorAll('#design-nav button[data-tab]')) b.classList.toggle('on', b.dataset.tab === tab);
   for (const s of document.querySelectorAll('section.tab')) s.classList.toggle('on', s.id === 'tab-' + tab);
   fitHeader();
   if (tab !== '3d') window.scrollTo(0, 0);
@@ -428,8 +508,13 @@ function showDesign(d, tab) {
 function route() {
   const h = new URLSearchParams(location.hash.slice(1));
   const d = LIB.find((x) => x.id === h.get('design')) || (single ? LIB[0] : null);
-  if (d) return showDesign(d, h.get('tab') || '3d');
+  if (d) {
+    const tab = h.get('tab') || '3d';
+    getVariant(d, h.get('v')).then((p) => showDesign(p, tab), (e) => { alert(e.message); showDesign(d, tab); });
+    return;
+  }
   current = null;
+  $('#variant').classList.add('hidden');
   $('#title').textContent = 'Design Library';
   $('#home').classList.remove('hidden');
   $('#lib-btn').classList.add('hidden');
@@ -437,7 +522,10 @@ function route() {
   $('#meta').classList.add('hidden');
   for (const s of document.querySelectorAll('section.tab')) s.classList.remove('on');
 }
-function go(id, tab) { location.hash = id ? `design=${id}&tab=${tab}` : ''; }
+function go(id, tab, v) {
+  if (v === undefined && current && current.id === id) v = current.variant;
+  location.hash = id ? `design=${id}` + (v && v !== 'default' ? `&v=${v}` : '') + `&tab=${tab}` : '';
+}
 
 // Keep the 3D view just below the header, whatever height it wraps to.
 function fitHeader() {
@@ -447,13 +535,19 @@ function fitHeader() {
 
 function start() {
   setupStainUI();
+  $('#joinery').onchange = (e) => window.woodplan.setJoinery(e.target.checked);
   $('#controls-toggle').onclick = () => $('#controls').classList.toggle('open');
   new ResizeObserver(fitHeader).observe(document.querySelector('header'));
   window.addEventListener('resize', fitHeader);
   renderHome();
   $('#search').oninput = (e) => renderHome(e.target.value);
   $('#lib-btn').onclick = () => go(null);
-  for (const b of document.querySelectorAll('#design-nav button')) b.onclick = () => go(current.id, b.dataset.tab);
+  $('#print-btn').onclick = () => window.print();
+  $('#variant').onchange = (e) => {
+    const tab = document.querySelector('#design-nav button.on')?.dataset.tab || '3d';
+    go(current.id, tab, e.target.value);
+  };
+  for (const b of document.querySelectorAll('#design-nav button[data-tab]')) b.onclick = () => go(current.id, b.dataset.tab);
   window.addEventListener('hashchange', route);
   route();
 }
@@ -461,17 +555,20 @@ if (window.woodplan) start(); else window.addEventListener('woodplan-ready', sta
 """
 
 
-def site_html(payloads: list[dict], title: str = "Design Library") -> str:
+def site_html(payloads: list[dict], title: str = "Design Library", inline_variants: list[dict] = ()) -> str:
     stains = [{"name": s.name, "color": s.color, "strength": s.strength, "notes": s.notes} for s in finishes.STAINS.values()]
     bundle = (ASSETS / "viewer.bundle.js").read_text()
     lib = json.dumps(payloads).replace("</", "<\\/")
+    inline = "".join(f"window.WOODPLAN_VARIANTS[{json.dumps(v['id'] + '--' + v['variant'])}] = "
+                     + json.dumps(v).replace("</", "<\\/") + ";" for v in inline_variants)
     return f"""<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{escape(title)}</title><style>{PAGE_CSS}</style></head>
 <body>
-<header><button id="lib-btn" class="btn">&larr; Library</button><h1 id="title">{escape(title)}</h1><div id="meta" class="meta"></div>
+<header><button id="lib-btn" class="btn">&larr; Library</button><h1 id="title">{escape(title)}</h1><div id="meta" class="meta"></div><select id="variant" class="hidden" title="Version"></select>
 <nav id="design-nav" class="hidden"><button class="btn" data-tab="3d">3D model</button><button class="btn" data-tab="bom">BOM &amp; tools</button>
-<button class="btn" data-tab="drawings">Drawings</button><button class="btn" data-tab="instructions">Instructions</button></nav></header>
+<button class="btn" data-tab="drawings">Drawings</button><button class="btn" data-tab="instructions">Instructions</button><button class="btn" id="print-btn" title="Cut list, cutting diagrams, drawings and instructions, ready to print or save as PDF">Print packet</button></nav>
+<span id="variant-label" class="print-only meta"></span></header>
 
 <main id="home" class="hidden"><h2>Design library</h2><div class="muted">{len(payloads)} design{'s' if len(payloads) != 1 else ''}. Click one to open it.</div>
 <input id="search" class="search" placeholder="Search designs, e.g. lamp, oak"><div id="grid" class="grid"></div></main>
@@ -488,6 +585,7 @@ def site_html(payloads: list[dict], title: str = "Design Library") -> str:
     <button id="stain-delete" class="btn small">Delete</button></div>
   <div id="stain-note" class="muted"></div>
   <div class="row" id="groups"></div>
+  <div class="row"><label><input type="checkbox" id="joinery"> See-through: show dowels, screws and fasteners</label></div>
   <div class="muted">Drag to orbit, scroll or pinch to zoom, right-drag or two-finger drag to pan. Stain is a preview; the shopping list uses the stain chosen at build time.</div>
   </div>
 </div>
@@ -496,22 +594,32 @@ def site_html(payloads: list[dict], title: str = "Design Library") -> str:
 <section id="tab-drawings" class="tab"><div class="doc" id="drawings"></div></section>
 <section id="tab-instructions" class="tab"><div class="doc" id="instructions"></div></section>
 
-<script>window.WOODPLAN_LIBRARY = {lib}; window.WOODPLAN_STAINS = {json.dumps(stains)};</script>
+<script>window.WOODPLAN_LIBRARY = {lib}; window.WOODPLAN_STAINS = {json.dumps(stains)};
+window.WOODPLAN_VARIANTS = {{}};
+{inline}</script>
 <script>{PAGE_JS}</script>
 <script>{bundle}</script>
 </body></html>"""
 
 
-def build_all(design: Design, outdir: Path, details: list | None = None, design_id: str | None = None):
-    """Write one design's outputs. Returns (written paths, page payload for the library)."""
+def build_all(design: Design, outdir: Path, details: list | None = None, design_id: str | None = None,
+              variants: list | None = None, variant_payloads: list | None = None):
+    """Write one design's outputs. Returns (written paths, page payload for the library).
+
+    `variants` lists the ready-made versions ({key, label}) for the page's picker; their payloads
+    are inlined into project.html and written as separate files for the library.
+    """
     outdir.mkdir(parents=True, exist_ok=True)
     for stale in list(outdir.glob("sheet*-*.svg")) + [outdir / "preview.html"]:
         if stale.exists():
             stale.unlink()
     p = Plan(design, details)
     payload = design_payload(design_id or outdir.name, p)
+    if variants:
+        payload["variants"] = variants
+        payload["variant"] = "default"
     files = dict(p.sheets)
-    files["project.html"] = site_html([payload], design.title)
+    files["project.html"] = site_html([payload], design.title, variant_payloads or [])
     files["cutlist.csv"] = bom.cut_list_csv(p.items, design)
     files["plan.md"] = plan_md(p)
     written = []
@@ -521,7 +629,15 @@ def build_all(design: Design, outdir: Path, details: list | None = None, design_
     return written, payload
 
 
-def build_library(outdir: Path, payloads: list[dict]) -> Path:
+def build_library(outdir: Path, payloads: list[dict], variant_payloads: list[dict] = ()) -> Path:
+    """library.html, plus variants/<design>--<variant>.js, loaded only when someone picks that version."""
+    vdir = outdir / "variants"
+    vdir.mkdir(parents=True, exist_ok=True)
+    for stale in vdir.glob("*.js"):
+        stale.unlink()
+    for v in variant_payloads:
+        (vdir / f"{v['id']}--{v['variant']}.js").write_text(
+            "window.WOODPLAN_ADD_VARIANT(" + json.dumps(v).replace("</", "<\\/") + ");\n")
     path = outdir / "library.html"
     path.write_text(site_html(payloads))
     return path

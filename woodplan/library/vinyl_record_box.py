@@ -19,6 +19,13 @@ PARAMS = {
     "species": "Red oak",
 }
 
+# Ready-built alternatives shown on the web page ({key: (label, parameter changes)}).
+VARIANTS = {
+    "default": ("15\" long, about 115 LPs", {}),
+    "long": ("24\" long, about 180 LPs", {"inner_length": 24.0}),
+    "walnut": ("Walnut", {"species": "Walnut"}),
+}
+
 T = 0.75
 W6, W12 = 5.5, 11.25
 RECORD = 0.13   # inches per LP in an outer sleeve
@@ -68,6 +75,12 @@ def build(inner_width, inner_length, back_height, front_height, flat, bottom_lif
     )
     d.height_marks = [(front_height, "front"), (back_height, "back")]
 
+    d.dowels("Front", "Side", n=2, length=1.0)
+    d.dowels("Back", "Side", n=3, length=1.0)
+    d.pocket_screws("Bottom", "Side", n=3, face="down")
+    d.pocket_screws("Bottom", "Front", n=2, face="down")
+    d.pocket_screws("Bottom", "Back", n=2, face="down")
+
     d.add_hardware("1/4\" x 1\" fluted dowel pins", 10, "Corners. Drill 1/2\" deep in each part so nothing breaks through")
     d.add_hardware("1-1/4\" fine-thread pocket screws", 10, "Bottom to the walls")
     d.add_hardware("Wood glue (PVA)", 1)
@@ -85,15 +98,15 @@ def build(inner_width, inner_length, back_height, front_height, flat, bottom_lif
     d.step("**Check your stock.** Sight down the 1x12s: wide boards often cup. Use the flattest for the sides, "
            "and put any cup facing out so the clamps pull it flat.", picture=False)
     d.step(f"**Cut the parts to length:** sides {fmt_in(SL)}, back and front {fmt_in(inner_width)}.",
-           focus=["Side/left", "Back", "Front"])
+           focus=["Side/left", "Back", "Front"], marks=False)
     d.step(f"**Cut the slope.** Mark the front height ({fmt_in(front_height)}) on the front end of one side, and a point "
            f"{fmt_in(flat)} from the back on the top edge. Tape the two sides together and cut the line with a guided "
-           "circular saw. Plane or sand to the line so both match.", focus=["Side/left", "Side/right"], as_built=True)
+           "circular saw. Plane or sand to the line so both match.", focus=["Side/left", "Side/right"], as_built=True, marks=False)
     d.step(f"**Cut the bottom** from plywood, {fmt_in(inner_width)} x {fmt_in(inner_length)}, and drill the pocket "
            "holes on its underside.", focus=["Bottom"])
     d.step("**Drill the dowel holes:** two in each end of the front, three in each end of the back, and the matching "
            "holes in the sides. Set the depth stop to 1/2\" so nothing breaks through the 3/4\" sides.",
-           picture=False)
+           focus=["Side/left", "Front", "Back"], zoom="bore")
     d.step("**Sand everything to 180** and dry-fit the box.", picture=False)
     d.step("**Start the glue-up with the left side,** inside face up.", add=["Side/left"])
     d.step("**Glue the front and back into it,** glue and a dowel in every hole.", add=["Front", "Back"],

@@ -3,6 +3,7 @@
 //   load(model)                 show a model: { parts: [...] } (replaces the current one)
 //   setStain(stain | null)      { color: '#rrggbb', strength: 0..1 } applied to stainable parts
 //   setGroupVisible(name, on)   show/hide a part group
+//   setJoinery(on)              see-through wood with the dowels, screws and fasteners showing
 //   resize()                    call after the container becomes visible
 // Model units are inches with Z up; each part carries a column-major 4x4 matrix that places
 // a unit-centred box or cylinder (rotations included).
@@ -48,10 +49,178 @@ function blend(base, stain) {
 }
 
 let meshes = [];
+let joinMeshes = [];
 let stain = null;
 let selected = null;
+let joineryMode = false;
 
-function makeMesh(p) {
+// ------------------------------------------------------------------ textures
+// Procedural, so the page stays a single offline file. Textures are near-white grain patterns;
+// the part's colour (species, blended with the stain) tints them.
+function rng(seed) {
+  let s = seed >>> 0;
+  return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
+}
+const FIG = {
+  oak:    { bands: 7,  contrast: 0.22, wave: 0.035, pores: true,  streaks: 0.07 },
+  walnut: { bands: 6,  contrast: 0.20, wave: 0.03,  pores: false, streaks: 0.12 },
+  maple:  { bands: 5,  contrast: 0.07, wave: 0.025, pores: false, streaks: 0.04 },
+  fir:    { bands: 8,  contrast: 0.36, wave: 0.05,  pores: false, streaks: 0.05 },
+};
+const texCache = {};
+function canvasTex(key, w, h, draw) {
+  if (texCache[key]) return texCache[key];
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  draw(c.getContext('2d'), w, h);
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
+  return (texCache[key] = t);
+}
+// Side grain: u (x) runs along the grain, v (y) across it. One tile = 24" x 6".
+function sideGrain(fig) {
+  const f = FIG[fig] || FIG.maple;
+  return canvasTex('side-' + fig, 1024, 256, (g, W, H) => {
+    const r = rng(fig.length * 7919);
+    const img = g.createImageData(W, H);
+    const phase = [r() * 6, r() * 6, r() * 6];
+    const pores = new Float32Array(W * H);
+    if (f.pores) for (let k = 0; k < 2600; k++) {
+      const x = r() * W, y = r() * H, len = 3 + r() * 10;
+      for (let i = 0; i < len; i++) pores[((y | 0) * W + ((x + i) % W | 0))] = 0.18 + r() * 0.12;
+    }
+    const streak = new Float32Array(H);
+    for (let y = 0; y < H; y++) streak[y] = (r() - 0.5) * f.streaks;
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        const u = x / W * Math.PI * 2, v = y / H;
+        // Growth rings seen on the face: bands that wander slowly along the board.
+        const wob = f.wave * (Math.sin(u + phase[0]) + 0.6 * Math.sin(2 * u + phase[1]) + 0.15 * Math.sin(3 * u + phase[2]))
+          + 0.08 * Math.sin(v * Math.PI * 2 + Math.sin(u + phase[2]) * 0.6);   // rings drift apart and together
+        const ring = (v + wob) * f.bands;
+        const fr = ring - Math.floor(ring);
+        const late = Math.pow(Math.max(0, Math.sin(fr * Math.PI)), 10) + 0.35 * Math.pow(Math.max(0, Math.sin(fr * Math.PI)), 2);   // a narrow darker latewood line per ring
+        let k = 1 - f.contrast * late - streak[y] - pores[y * W + x] * 0.6;
+        k = Math.max(0.45, Math.min(1.05, k));
+        const i = (y * W + x) * 4;
+        img.data[i] = img.data[i + 1] = img.data[i + 2] = Math.round(255 * Math.min(1, k + 0.06));
+        img.data[i + 3] = 255;
+      }
+    }
+    g.putImageData(img, 0, 0);
+  });
+}
+// End grain: growth rings around a pith off to one side. One tile = 8" x 8".
+function endGrain(fig) {
+  const f = FIG[fig] || FIG.maple;
+  return canvasTex('end-' + fig, 256, 256, (g, W, H) => {
+    const img = g.createImageData(W, H);
+    const cx = -W * 0.6, cy = H * 0.3;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const d = Math.hypot(x - cx, y - cy) / W * f.bands * 3;
+      const fr = d - Math.floor(d);
+      const k = 0.78 - f.contrast * 0.8 * Math.pow(Math.sin(fr * Math.PI), 8);
+      const i = (y * W + x) * 4;
+      img.data[i] = img.data[i + 1] = img.data[i + 2] = Math.round(235 * k);
+      img.data[i + 3] = 255;
+    }
+    g.putImageData(img, 0, 0);
+  });
+}
+// Plywood edge: alternating plies across the thickness (v = 0..1 over the panel).
+function plyEdge() {
+  return canvasTex('ply-edge', 256, 64, (g, W, H) => {
+    const n = 7;
+    for (let k = 0; k < n; k++) {
+      const face = k === 0 || k === n - 1;
+      g.fillStyle = face ? '#ececec' : (k % 2 ? '#d2d2d2' : '#f2f2f2');
+      g.fillRect(0, k * H / n, W, H / n + 1);
+      g.fillStyle = 'rgba(80,80,80,0.35)';
+      g.fillRect(0, (k + 1) * H / n - 0.6, W, 1.2);
+    }
+  });
+}
+function brushed() {
+  return canvasTex('steel', 512, 128, (g, W, H) => {
+    const r = rng(42);
+    g.fillStyle = '#d8d8d8'; g.fillRect(0, 0, W, H);
+    for (let k = 0; k < 900; k++) {
+      const v = 190 + r() * 60 | 0;
+      g.fillStyle = `rgba(${v},${v},${v},0.5)`;
+      g.fillRect(r() * W, r() * H, 40 + r() * 200, 1);
+    }
+  });
+}
+
+// Planar UVs per triangle, chosen by which way the triangle faces relative to the grain, and
+// triangles regrouped as 0 = face grain, 1 = end grain, 2 = plywood edge.
+function grainUVs(geo, p) {
+  geo = geo.index ? geo.toNonIndexed() : geo;
+  geo.computeVertexNormals();
+  geo.computeBoundingBox();
+  const pos = geo.attributes.position, nor = geo.attributes.normal;
+  const g = p.shape === 'prism' ? 0 : p.grain, t = p.shape === 'prism' ? 2 : p.thick;
+  const ply = p.figure.startsWith('ply-');
+  const lo = geo.boundingBox.min.toArray(), hi = geo.boundingBox.max.toArray();
+  const T = hi[t] - lo[t] || 1;
+  const nTri = pos.count / 3;
+  const buckets = [[], [], []];
+  for (let tri = 0; tri < nTri; tri++) {
+    const n = [0, 0, 0];
+    for (let k = 0; k < 3; k++) { n[0] += nor.getX(tri * 3 + k); n[1] += nor.getY(tri * 3 + k); n[2] += nor.getZ(tri * 3 + k); }
+    const len = Math.hypot(...n) || 1;
+    const a = n.map((x) => Math.abs(x / len));
+    let cls = 0;
+    if (a[g] > 0.7) cls = 1;
+    else if (ply && a[t] < 0.7) cls = 2;
+    buckets[cls].push([tri, a]);
+  }
+  const P = [], N = [], U = [];
+  const out = new THREE.BufferGeometry();
+  let start = 0;
+  buckets.forEach((list, cls) => {
+    for (const [tri, a] of list) {
+      const normal = a.indexOf(Math.max(...a));
+      for (let k = 0; k < 3; k++) {
+        const i = tri * 3 + k;
+        const q = [pos.getX(i), pos.getY(i), pos.getZ(i)];
+        P.push(...q); N.push(nor.getX(i), nor.getY(i), nor.getZ(i));
+        const other = [0, 1, 2].find((ax) => ax !== normal && ax !== g);
+        if (cls === 0) {
+          let v = q[other] / 6;
+          if (p.shape === 'cylinder') {
+            const [b0, b1] = [0, 1, 2].filter((ax) => ax !== g);
+            v = Math.atan2(q[b0], q[b1]) * (hi[b0] - lo[b0]) / 2 / 6;
+          }
+          U.push(q[g] / 32, v * 6 / 10 + (p.seed || 0));
+        } else if (cls === 1) {
+          const [e0, e1] = [0, 1, 2].filter((ax) => ax !== g);
+          U.push((q[e0] - lo[e0]) / 8, (q[e1] - lo[e1]) / 8);
+        } else {
+          const along = [0, 1, 2].find((ax) => ax !== normal && ax !== t);
+          U.push(q[along] / 24, (q[t] - lo[t]) / T);
+        }
+      }
+    }
+    out.addGroup(start, list.length * 3, cls);
+    start += list.length * 3;
+  });
+  out.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+  out.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3));
+  out.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2));
+  return out;
+}
+
+function woodMaterials(p) {
+  const fig = p.figure.replace('ply-', '');
+  const side = sideGrain(fig), end = endGrain(fig);
+  const mk = (map) => new THREE.MeshStandardMaterial({ color: new THREE.Color(p.color), map, roughness: 0.72 });
+  return [mk(side), mk(end), mk(p.figure.startsWith('ply-') ? plyEdge() : side)];
+}
+
+function makeMesh(p, idx) {
   let geo;
   if (p.shape === 'prism') {
     const shape = new THREE.Shape(p.profile.map(([x, y]) => new THREE.Vector2(x, y)));
@@ -66,12 +235,21 @@ function makeMesh(p) {
   } else {
     geo = new THREE.BoxGeometry(...p.size);
   }
-  const mat = new THREE.MeshStandardMaterial({
-    color: new THREE.Color(p.color), roughness: 0.75,
-    transparent: p.opacity < 1, opacity: p.opacity,
-    side: p.open ? THREE.DoubleSide : THREE.FrontSide,
-    emissive: new THREE.Color(p.glow ? 0xffe2a8 : 0x000000), emissiveIntensity: p.glow ? 0.6 : 0,
-  });
+  const wood = p.figure && p.figure !== 'steel' && p.opacity >= 1;
+  let mat;
+  if (wood) {
+    p.seed = (idx * 0.37) % 1;                     // each board starts at a different place in the grain
+    geo = grainUVs(geo, p);
+    mat = woodMaterials(p);
+  } else {
+    mat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color(p.color), roughness: p.figure === 'steel' ? 0.38 : 0.75,
+      metalness: p.figure === 'steel' ? 0.75 : 0, map: p.figure === 'steel' ? brushed() : null,
+      transparent: p.opacity < 1, opacity: p.opacity,
+      side: p.open ? THREE.DoubleSide : THREE.FrontSide,
+      emissive: new THREE.Color(p.glow ? 0xffe2a8 : 0x000000), emissiveIntensity: p.glow ? 0.6 : 0,
+    });
+  }
   const mesh = new THREE.Mesh(geo, mat);
   mesh.matrixAutoUpdate = false;
   mesh.matrix.fromArray(p.matrix);
@@ -81,27 +259,86 @@ function makeMesh(p) {
   if (p.shape !== 'cylinder') {
     // A higher threshold keeps the facets of arcs from drawing as edges.
     mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo, p.shape === 'prism' ? 15 : 1),
-      new THREE.LineBasicMaterial({ color: 0x5a4632, transparent: true, opacity: 0.45 })));
+      new THREE.LineBasicMaterial({ color: 0x5a4632, transparent: true, opacity: 0.3 })));
   }
   return mesh;
 }
+const mats = (m) => (Array.isArray(m.material) ? m.material : [m.material]);
+
+// ------------------------------------------------------------------ joinery
+const markMat = new THREE.MeshBasicMaterial({ color: 0x2a2018, side: THREE.DoubleSide });
+const recessMat = new THREE.MeshBasicMaterial({ color: 0x6b5a48, side: THREE.DoubleSide });
+function joineryMeshes(model) {
+  const out = [];
+  for (const p of model.parts) for (const mk of p.marks || []) {
+    const pts = mk.pts.map((q) => new THREE.Vector3(...q));
+    const c = pts.reduce((a, b) => a.add(b), new THREE.Vector3()).multiplyScalar(1 / pts.length);
+    const P = [];
+    for (let i = 0; i < pts.length; i++) P.push(...c.toArray(), ...pts[i].toArray(), ...pts[(i + 1) % pts.length].toArray());
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+    const m = new THREE.Mesh(g, mk.kind === 'recess' ? recessMat : markMat);
+    m.userData = { group: p.group, mark: true };
+    out.push(m);
+  }
+  for (const j of model.joints || []) {
+    const a = new THREE.Vector3(...j.a), b = new THREE.Vector3(...j.b);
+    const len = a.distanceTo(b);
+    let geo, mat;
+    if (j.kind === 'fig8') {
+      geo = new THREE.CylinderGeometry(j.d * 0.5, j.d * 0.5, 0.08, 20);
+      mat = new THREE.MeshStandardMaterial({ color: 0x9a9a9a, metalness: 0.7, roughness: 0.4 });
+    } else {
+      geo = new THREE.CylinderGeometry(j.d / 2, j.d / 2, len, 12);
+      mat = j.kind === 'dowel'
+        ? new THREE.MeshStandardMaterial({ color: 0xe6c690, roughness: 0.8 })
+        : new THREE.MeshStandardMaterial({ color: 0x8c8f94, metalness: 0.7, roughness: 0.35 });
+    }
+    const m = new THREE.Mesh(geo, mat);
+    m.position.copy(a.clone().add(b).multiplyScalar(0.5));
+    m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
+    if (j.kind === 'fig8') m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, 1));
+    m.userData = { group: j.group, fastener: true };
+    out.push(m);
+  }
+  return out;
+}
+
+function applyJoineryMode() {
+  for (const m of meshes) for (const mt of mats(m)) {
+    if (!m.userData.figure || m.userData.figure === 'steel' || m.userData.opacity < 1) continue;
+    mt.transparent = joineryMode;
+    mt.opacity = joineryMode ? 0.28 : 1;
+    mt.depthWrite = !joineryMode;
+    mt.needsUpdate = true;
+  }
+  for (const m of joinMeshes) if (m.userData.fastener) m.visible = joineryMode && groupOn(m.userData.group);
+}
+const hidden = new Set();
+const groupOn = (g) => !hidden.has(g);
+function setJoinery(on) { joineryMode = on; applyJoineryMode(); }
 
 function load(model) {
-  for (const m of meshes) {
+  for (const m of [...meshes, ...joinMeshes]) {
     scene.remove(m);
-    m.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); });
+    m.traverse((o) => { o.geometry?.dispose(); });
   }
   meshes = [];
+  joinMeshes = [];
+  hidden.clear();
   selected = null;
   if (info) info.innerHTML = 'Click a part for details';
   const bounds = new THREE.Box3();
-  for (const p of model.parts) {
-    const mesh = makeMesh(p);
+  model.parts.forEach((p, i) => {
+    const mesh = makeMesh(p, i);
     scene.add(mesh);
     mesh.updateMatrixWorld(true);
     meshes.push(mesh);
     bounds.expandByObject(mesh);
-  }
+  });
+  joinMeshes = joineryMeshes(model);
+  for (const m of joinMeshes) scene.add(m);
+  applyJoineryMode();
   const center = bounds.getCenter(new THREE.Vector3());
   const size = bounds.getSize(new THREE.Vector3());
   controls.target.copy(center);
@@ -113,11 +350,13 @@ function load(model) {
 
 function setStain(s) {
   stain = s;
-  for (const m of meshes) if (m.userData.stainable) m.material.color.set(blend(m.userData.color, stain));
+  for (const m of meshes) if (m.userData.stainable) for (const mt of mats(m)) mt.color.set(blend(m.userData.color, stain));
 }
 
 function setGroupVisible(group, on) {
+  if (on) hidden.delete(group); else hidden.add(group);
   for (const m of meshes) if (m.userData.group === group) m.visible = on;
+  for (const m of joinMeshes) if (m.userData.group === group) m.visible = on && (m.userData.mark || joineryMode);
 }
 
 function resize() {
@@ -136,11 +375,11 @@ renderer.domElement.addEventListener('click', (e) => {
   ptr.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
   ray.setFromCamera(ptr, camera);
   const hit = ray.intersectObjects(meshes.filter((m) => m.visible), false)[0];
-  if (selected) selected.material.emissive.setHex(selected.userData.glow ? 0xffe2a8 : 0x000000);
+  if (selected) for (const mt of mats(selected)) mt.emissive.setHex(selected.userData.glow ? 0xffe2a8 : 0x000000);
   selected = hit ? hit.object : null;
   if (!info) return;
   if (selected) {
-    selected.material.emissive.setHex(0x3a6ea5);
+    for (const mt of mats(selected)) mt.emissive.setHex(0x3a6ea5);
     const p = selected.userData;
     info.innerHTML = `<b>${p.letter ? p.letter + ' · ' : ''}${p.label}</b><br>${p.dims}<br><span>${p.material}</span>`;
   } else {
@@ -154,5 +393,5 @@ renderer.domElement.addEventListener('click', (e) => {
   requestAnimationFrame(loop);
 })();
 
-window.woodplan = { load, setStain, setGroupVisible, resize, blend };
+window.woodplan = { load, setStain, setGroupVisible, setJoinery, resize, blend };
 window.dispatchEvent(new Event('woodplan-ready'));
