@@ -201,6 +201,8 @@ def design_payload(design_id: str, p: Plan) -> dict:
             "profile": part.profile, "depth": part.size[part.axes[2]],
             "holes": [stadium(f["a"], f["b"], f["d"]) for f in part.features if f.get("type") == "slot"],
             "color": m.color, "opacity": m.opacity, "glow": m.glow, "stainable": m.takes_stain, "group": part.group,
+            "endSlot": next(({"la": part.axes[0], "ta": part.axes[2], "w": f["width"], "depth": f["depth"]}
+                             for f in part.features if f.get("type") == "end_slot" and not part.rotate), None),
             "explode": off, "figure": _figure(m), "thick": part.axes[2] if part.shape != "prism" else 2,
             "grain": part.length_axis if part.shape != "prism" else 0,
             "marks": [{"kind": kind, "pts": [[round(x - n[i] * 0.012, 4) for i, x in enumerate(q)]

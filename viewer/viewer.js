@@ -12,6 +12,7 @@
 // a unit-centred box or cylinder (rotations included).
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 const container = document.getElementById('view');
 const info = document.getElementById('info');
@@ -238,6 +239,20 @@ function makeMesh(p, idx) {
     geo = new THREE.CylinderGeometry(d / 2, d / 2, p.size[la], 40, 1, !!p.open);
     if (la === 0) geo.rotateZ(-Math.PI / 2);
     if (la === 2) geo.rotateX(Math.PI / 2);
+  } else if (p.endSlot) {
+    // An open slot sawn down into one end (the boom lamp's post): the body below it, a cheek each side.
+    const { la, ta, w, depth } = p.endSlot;
+    const box = (size, at) => new THREE.BoxGeometry(...size).translate(...at);
+    const s = [...p.size], c = (p.size[ta] - w) / 2;
+    const body = [...s]; body[la] -= depth;
+    const at0 = [0, 0, 0]; at0[la] = -depth / 2;
+    const parts = [box(body, at0)];
+    for (const side of [-1, 1]) {
+      const cs = [...s]; cs[la] = depth; cs[ta] = c;
+      const at = [0, 0, 0]; at[la] = s[la] / 2 - depth / 2; at[ta] = side * (w / 2 + c / 2);
+      parts.push(box(cs, at));
+    }
+    geo = mergeGeometries(parts.map((g) => g.toNonIndexed()));
   } else {
     geo = new THREE.BoxGeometry(...p.size);
   }
@@ -309,8 +324,39 @@ function joineryMeshes(model) {
       continue;
     }
     if (j.kind === 'fig8') {
-      geo = new THREE.CylinderGeometry(j.d * 0.5, j.d * 0.5, 0.08, 20);
-      mat = new THREE.MeshStandardMaterial({ color: 0x9a9a9a, metalness: 0.7, roughness: 0.4 });
+      // A flat steel 8: one lobe sits flush in the recess in the apron (screwed down into it), the
+      // other reaches past the apron's face and is screwed up into the top. Top face on the joint plane.
+      const t = 0.09, r = j.d * 0.45, L = len, lift = 0.02;   // lift: just proud of the recess mark
+      const shape = new THREE.Shape();
+      const k = Math.acos(Math.min(1, (L / 2) / (r * 1.3)));    // where the lobes meet, leaving a waist
+      shape.absarc(0, 0, r, k, 2 * Math.PI - k, false);
+      shape.absarc(L, 0, r, Math.PI + k, Math.PI - k + 2 * Math.PI, false);
+      for (const cx of [0, L]) {
+        const h = new THREE.Path(); h.absarc(cx, 0, 0.09, 0, 2 * Math.PI, true); shape.holes.push(h);
+      }
+      const plate = new THREE.ExtrudeGeometry(shape, { depth: t, bevelEnabled: false, curveSegments: 20 });
+      plate.translate(0, 0, lift - t);
+      const steel = new THREE.MeshStandardMaterial({ color: 0x9a9a9a, metalness: 0.7, roughness: 0.4 });
+      const g = new THREE.Group();
+      g.add(new THREE.Mesh(plate, steel));
+      // Screw heads: down into the apron at the first lobe, up into the top at the second.
+      const screwMat = new THREE.MeshStandardMaterial({ color: 0x6e7176, metalness: 0.7, roughness: 0.35 });
+      for (const [cx, dir] of [[0, -1], [L, 1]]) {
+        const s = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.6, 10), screwMat);
+        s.rotation.x = Math.PI / 2;
+        s.position.set(cx, 0, lift + (dir > 0 ? 0.3 : -0.3 - t));
+        const head = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.05, 14), screwMat);
+        head.rotation.x = Math.PI / 2;
+        head.position.set(cx, 0, lift + (dir > 0 ? -t - 0.025 : 0.025));
+        g.add(s, head);
+      }
+      const n = new THREE.Vector3(...(j.n || [0, 0, 1]));
+      const x = b.clone().sub(a).normalize(), y = n.clone().cross(x);
+      g.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, n));
+      g.position.copy(a);
+      g.userData = { group: j.group, fastener: true, ia: j.ia, ib: j.ia, base: g.position.clone() };
+      out.push(g);
+      continue;
     } else {
       geo = new THREE.CylinderGeometry(j.d / 2, j.d / 2, len, 12);
       mat = j.kind === 'dowel'

@@ -118,6 +118,8 @@ to `--stain` at build time.
   cut, which also lays the parts flat; `zoom="pocket"`, `"bore"`, `"mortise"` or `"recess"` picks
   which marks get the close-up and face up, and `zoom=False` turns the close-up off) and the
   fasteners in the 3D view. Parts must not be rotated.
+- `Part(..., thick="y")` says which world axis is a square part's thickness, where the size alone
+  can't tell: through-holes and the width of an `end_slot` run along it (the boom lamp's post).
 - `design.glue(a, b)` records parts glued face to face with no fastener (an edging strip, a
   glued-up sleeve). Nothing is drawn; the exploded view keeps them together.
 - The exploded view is worked out at build time (`woodplan/explode.py`) from how parts touch:

@@ -137,6 +137,8 @@ class Part:
     rotate: list = field(default_factory=list)  # [(axis, degrees), ...]
     pivot: tuple | None = None   # world point to rotate about; default = part center
     joinery: list = field(default_factory=list)  # holes and recesses from Design.dowels() etc.
+    thick: str | None = None     # world axis of the thickness, for square stock where it is ambiguous
+                                 # (features' w direction: through-holes, the width of an end slot)
 
     @property
     def length_axis(self) -> int:
@@ -157,6 +159,9 @@ class Part:
     def axes(self) -> tuple:
         """World axes (before rotation) of the length, width and thickness."""
         la = self.length_axis
+        if self.thick:
+            ta = "xyz".index(self.thick)
+            return la, next(i for i in range(3) if i not in (la, ta)), ta
         rest = sorted((i for i in range(3) if i != la), key=lambda i: self.size[i])
         return la, rest[1], rest[0]
 

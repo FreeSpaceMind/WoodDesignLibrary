@@ -188,8 +188,9 @@ def fig8(design, a_ref, b_ref, n=2, d=0.75, face="inside", group=None):
             p[fa] = a.origin[fa] + (a.size[fa] if fs > 0 else 0) - fs * (d / 2 - 0.12)
             _mark(a, "recess", tuple(p), _unit(k, -s), d, 0.125)
             q = list(p)
-            q[fa] += fs * d * 0.75
+            q[fa] += fs * d          # second lobe, past the apron face, screws up into the top
             design.joints.append(dict(kind="fig8", d=d, group=group or a.group, **_ix(design, a, b), a=tuple(p), b=tuple(q),
+                                      n=_unit(k, s),
                                       parts=(a.name, b.name)))
 
 

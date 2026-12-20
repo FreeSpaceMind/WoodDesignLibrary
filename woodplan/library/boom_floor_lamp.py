@@ -146,6 +146,7 @@ def build(footprint, pivot_low, height_adjust, height_step, setting, boom_angle,
     slot_depth = 0.5 + 2 * half + post / 2 * math.tan(a)
     n_holes = int(round(height_adjust / height_step)) + 1
     d.add(Part("Post", (px - post / 2, py - post / 2, pz), (post, post, post_len), "post", grain="z", group="post",
+               thick="y",   # square: the slot's width and the pin holes run across y, like the boom and pins
                features=[
                    {"type": "hole_row", "at": (pin_u - height_adjust, post / 2), "pitch": height_step,
                     "count": n_holes, "d": 25 / 64, "label": "25/64\" thru"},
