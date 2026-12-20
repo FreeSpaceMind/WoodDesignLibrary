@@ -53,19 +53,24 @@ def plan_md(p: Plan) -> str:
            + " · ".join(f"[{f}]({f})" for f in p.sheets) + " · [cutlist.csv](cutlist.csv)", "",
            "## Parameters", "", "| Parameter | Value |", "|---|---|"]
     out += [f"| `{k}` | {_param(v)} |" for k, v in d.params.items()]
-    out += ["", "## Cut list", "", bom.cut_list_md(p.items, d), "",
-            "## Shopping list", "", "### Lumber and parts", "", bom.buy_list_md(p.buys, p.items), "",
-            "### Hardware and supplies", "", bom.hardware_md(d, p.supplies), ""]
-    if d.tools:
-        out += ["### Tools", "", "| Tool | Used for |", "|---|---|"] + [f"| {t} | {u} |" for t, u in d.tools] + [""]
-    if p.layout:
-        out += ["## Joint layout", "", layout.md(p.layout), ""]
+    out += ["", "## Shopping list", "", "### Lumber and sheet goods", "", bom.buy_list_md(p.buys, p.items), "",
+            "### Hardware and supplies", "", bom.hardware_md(d, p.supplies), "",
+            "## Cut list", "", bom.cut_list_md(p.items, d), ""]
+    for head, opt in (("Tools", False), ("Helpful tools", True)):
+        tl = [(t, u) for t, u, o in d.tools if o == opt]
+        if tl:
+            out += [f"### {head}", "", "| Tool | Used for |", "|---|---|"] + [f"| {t} | {u} |" for t, u in tl] + [""]
     if d.steps:
         out += ["## Build steps", ""]
+        phases = dict(d.phases)
         for i, (s, (old, add, focus)) in enumerate(zip(d.steps, pictures.step_parts(d, d.steps)), 1):
+            if i - 1 in phases:
+                out += ["", f"### {phases[i - 1]}", ""]
             out.append(f"{i}. {s}")
             out += [f"   - {ln}" for ln in layout.step_lines(_step_layout(p, s, add, focus))]
         out.append("")
+    if p.layout:
+        out += ["## Joint layout", "", layout.md(p.layout), ""]
     out += ["## Finish", ""] + [f"- {n}" for n in p.finish_notes] + [""]
     out += ["## Weight and stability", "", stability.report_md(p.stab), ""]
     if p.checks:
@@ -104,34 +109,77 @@ def _table(headers, rows, numeric=()):
     return f"<table><thead><tr>{th}</tr></thead><tbody>{body}</tbody></table>"
 
 
+def _tools_html(d: Design) -> str:
+    """Tools in two lists: what the build needs, and what makes it easier."""
+    html = []
+    for head, opt in (("Must have", False), ("Helpful", True)):
+        tl = [(t, u) for t, u, o in d.tools if o == opt]
+        if tl:
+            html.append(f"<h3>{head}</h3><ul class=tools>" + "".join(
+                f"<li><b>{escape(t)}</b>" + (f"<div class=muted>{_inline(u)}</div>" if u else "") + "</li>" for t, u in tl)
+                + "</ul>")
+    return "".join(html)
+
+
 def _bom_html(p: Plan) -> str:
+    """Shopping first (what to buy), then cutting diagrams and the cut list (what to cut), then tools.
+    Tables go wide on a desktop and print; phones get the same rows as cards."""
     d = p.d
-    cut = []
-    for c in p.items:
-        T, W = (f"Ø {fmt_in(c.t)}", "—") if c.shape == "cylinder" else (fmt_in(c.t), fmt_in(c.w))
-        L = fmt_in(c.l) + (f" <span class=muted>(cut {fmt_in(c.l + c.cut_extra)})</span>" if c.cut_extra else "")
-        cut.append([f"<b>{c.letter}</b>", escape(c.name), c.qty, T, W, L,
-                    escape(d.materials[c.material].description), _inline(c.notes)])
-    html = ["<h2>Cut list</h2>", _table(["Part", "Name", "Qty", "T", "W", "L", "Material", "Notes"], cut, numeric=(2,))]
-    html.append("<h2>Shopping list</h2><h3>Lumber and parts</h3><ul class=buy>")
+    html = ["<h2>Shopping list</h2><h3>Lumber and sheet goods</h3><ul class=buy>"]
     for b in p.buys:
         m = b["material"]
         html.append(f"<li><b>{escape(m.description)}</b>: {escape(b['summary'])}"
-                    + (f"<div class=muted>{_inline(b['note'])}</div>" if b["note"] else ""))
-        html.append("</li>")
+                    + (f"<div class=muted>{_inline(b['note'])}</div>" if b["note"] else "") + "</li>")
     html.append("</ul><p class=muted>Buy at least one extra board of each stock for defects, test cuts and mistakes.</p>")
+    html.append("<h3>Hardware and supplies</h3><ul class='buy hwlist'>")
+    for h in d.hardware + p.supplies:
+        html.append(f"<li>{pictures.hardware_icon(h.description)}<div><b>×{h.qty}</b> {escape(h.description)}"
+                    + (f"<div class=muted>{_inline(h.notes)}</div>" if h.notes else "") + "</div></li>")
+    html.append("</ul>")
     diag = cutting.diagrams(p.buys, p.items)
     if diag:
         html.append("<h2>Cutting diagrams</h2><p class=muted>To scale. Each part is marked with its cut-list letter; "
                     "hatched areas are waste. Parts narrower than the board are ripped to width. "
-                    "On sheets the face grain runs left to right and dashed lines are the rip cuts, made first.</p>")
+                    "On sheets the face grain runs left to right and dashed lines are the rip cuts, made first. "
+                    "Tap a diagram to zoom.</p>")
         for head, svg in diag:
-            html.append(f"<div class=cutting><h3>{escape(head)}</h3>{svg}</div>")
-    hw = [[h.qty, escape(h.description), _inline(h.notes)] for h in d.hardware + p.supplies]
-    html += ["<h3>Hardware and supplies</h3>", _table(["Qty", "Item", "Notes"], hw, numeric=(0,))]
+            html.append(f"<div class='cutting zoomable' data-title='{escape(head)}'><h3>{escape(head)}</h3>{svg}</div>")
+    cut, cards = [], []
+    for c in p.items:
+        T, W = (f"Ø {fmt_in(c.t)}", "—") if c.shape == "cylinder" else (fmt_in(c.t), fmt_in(c.w))
+        L = fmt_in(c.l) + (f" <span class=muted>(cut {fmt_in(c.l + c.cut_extra)})</span>" if c.cut_extra else "")
+        mat = escape(d.materials[c.material].description)
+        cut.append([f"<b class=letter>{c.letter}</b>", escape(c.name), c.qty, T, W, L, mat, _inline(c.notes)])
+        size = f"{T} x {L}" if c.shape == "cylinder" else f"{T} x {W} x {L}"
+        cards.append(f"<div class=row><div class=hd><b class=letter>{c.letter}</b> <b>{escape(c.name)}</b>"
+                     f"<span class=qty>×{c.qty}</span></div><div class=size>{size}</div>"
+                     f"<div class=muted>{mat}</div>" + (f"<div class=note>{_inline(c.notes)}</div>" if c.notes else "")
+                     + "</div>")
+    html += ["<h2>Cut list</h2><p class=muted>Thickness x width x length, in inches.</p>",
+             "<div class='wide cuts'>", _table(["Part", "Name", "Qty", "T", "W", "L", "Material", "Notes"], cut, numeric=(2,)),
+             "</div><div class='narrow rows'>", "".join(cards), "</div>"]
     if d.tools:
-        html += ["<h3>Tools</h3>", _table(["Tool", "Used for"], [[escape(t), _inline(u)] for t, u in d.tools])]
+        html += ["<h2>Tools</h2>", _tools_html(d)]
     return "".join(html)
+
+
+def _layout_html(p: Plan) -> str:
+    rows, cards = [], []
+    for g in p.layout:
+        lines = []
+        for k, r in enumerate(g["rows"]):
+            cells = layout.describe(r)
+            rows.append([f"<b>{escape(layout.title(g))}</b>" if k == 0 else ""] + [escape(x) for x in cells])
+            where, what, line, centres, depth = cells
+            lines.append(f"<li><b>{escape(where)}</b>: {escape(what)}"
+                         + "".join(f"<div><span class=muted>{lab}</span> {escape(v)}</div>"
+                                   for lab, v in (("Centre line", line), ("Centres", centres), ("Depth", depth)) if v)
+                         + "</li>")
+        cards.append(f"<div class=row><div class=hd><b>{escape(layout.title(g))}</b></div><ul>{''.join(lines)}</ul></div>")
+    return ("<h2>Joint layout</h2>" + f"<p class=muted>Every joint, for reference. {escape(layout.MARK_TIP)}</p>"
+            + "<div class='wide lay-table'>"
+            + _table(["Part", "Where", "What", "Centre line", "Centres along it", "Depth"], rows)
+            + "</div><div class='narrow rows'>" + "".join(cards) + "</div>")
 
 
 def _instructions_html(p: Plan) -> str:
@@ -151,25 +199,14 @@ def _instructions_html(p: Plan) -> str:
     for name, ps in bought.items():
         html.append(f"<div class=card>{pictures.part_picture(ps[0], letters)}"
                     f"<div><b>×{len(ps)}</b> {escape(name)}<div class=muted>bought</div></div></div>")
-    html.append("</div><div class=hw>")
-    for h in d.hardware:
-        html.append(f"<div class=chip>{pictures.hardware_icon(h.description)}<b>×{h.qty}</b> {escape(h.description)}</div>")
-    html.append("</div>")
-    if d.tools:
-        html.append("<details class=tools><summary>Tools</summary><ul>"
-                    + "".join(f"<li><b>{escape(t)}</b>" + (f" — {_inline(u)}" if u else "") + "</li>" for t, u in d.tools)
-                    + "</ul></details>")
+    html.append("</div><p class=muted>Hardware, supplies and tools are on the "
+                "<a href='#' data-tab='bom'>BOM &amp; tools</a> tab.</p>")
 
-    if p.layout:
-        rows = []
-        for g in p.layout:
-            for k, r in enumerate(g["rows"]):
-                rows.append([f"<b>{escape(layout.title(g))}</b>" if k == 0 else ""] + [escape(x) for x in layout.describe(r)])
-        html += ["<h2>Joint layout</h2>", f"<p class=muted>{escape(layout.MARK_TIP)}</p>",
-                 "<div class=lay-table>", _table(["Part", "Where", "What", "Centre line", "Centres along it", "Depth"], rows),
-                 "</div>"]
+    phases = dict(d.phases)
     html.append("<h2>Steps</h2><div class=stepgrid>")
     for i, (st, (old, add, focus)) in enumerate(zip(d.steps, pictures.step_parts(d, d.steps)), 1):
+        if i - 1 in phases:
+            html.append(f"<h3 class=phase>{escape(phases[i - 1])}</h3>")
         pic = pictures.step_picture(d, st, old, add, focus, letters) if isinstance(st, Step) else None
         chips = []
         counts: dict[str, int] = {}
@@ -184,12 +221,15 @@ def _instructions_html(p: Plan) -> str:
         for desc, n in (st.hardware if isinstance(st, Step) else []):
             chips.append(f"<span class=chip>{pictures.hardware_icon(desc)}×{n} <span class=muted>{escape(desc)}</span></span>")
         lay = layout.step_lines(_step_layout(p, st, add, focus))
-        html.append(f"<div class=step><div class=num>{i}</div>" + (f"<div class=pic>{pic}</div>" if pic else "")
+        html.append(f"<div class='step{'' if pic else ' text'}'><div class=num>{i}</div><div class=body>"
+                    + (f"<div class=pic>{pic}</div>" if pic else "")
                     + (f"<div class=chips>{''.join(chips)}</div>" if chips else "")
                     + f"<p>{_inline(str(st))}</p>"
                     + (f"<ul class=lay>{''.join(f'<li>{_inline(x)}</li>' for x in lay)}</ul>" if lay else "")
-                    + "</div>")
+                    + "</div></div>")
     html.append("</div>")
+    if p.layout:
+        html.append(_layout_html(p))
     html += ["<h2>Finish</h2><ul>"] + [f"<li>{_inline(n)}</li>" for n in p.finish_notes] + ["</ul>"]
     stab_lines = [ln[2:] for ln in stability.report_md(p.stab).splitlines() if ln.startswith("- ")]
     html += ["<h2>Weight and stability</h2><ul>"] + [f"<li>{_inline(s)}</li>" for s in stab_lines] + ["</ul>"]
@@ -202,6 +242,23 @@ def _instructions_html(p: Plan) -> str:
     if d.notes:
         html += ["<h2>Notes</h2><ul>"] + [f"<li>{_inline(n)}</li>" for n in d.notes] + ["</ul>"]
     return "".join(html)
+
+
+def _tags(d: Design) -> dict:
+    """Short tags for the library card: how it goes together, and any tool you might not own."""
+    kinds = {j["kind"] + ("-pocket" if j.get("via") == "pocket" else "") for j in d.joints}
+    feats = {f.get("type") for part in d.parts for f in part.features}
+    joinery = [name for key, name in (("tenon", "Loose tenons"), ("dowel", "Dowels"), ("screw-pocket", "Pocket screws"))
+               if key in kinds]
+    joinery += [name for key, name in (("dado", "Dados"), ("notch", "Notches"), ("end_slot", "Open slot")) if key in feats]
+    special = ("Loose-tenon joiner", "Pocket-hole jig", "Router", "Drill press", "Table saw", "Bandsaw")
+    tools = []
+    for t, _, opt in d.tools:
+        plain = re.sub(r"\(.*?\)", "", t)
+        if opt or " or " in plain:     # a tool with an alternative is not one you must own
+            continue
+        tools += [k for k in special if plain.lower().startswith(k.lower()) and k not in tools]
+    return {"joinery": joinery, "tools": tools}
 
 
 def _figure(m) -> str:
@@ -243,13 +300,15 @@ def design_payload(design_id: str, p: Plan) -> dict:
 
     def unique_ids(svg, k):  # several SVGs share one page, so their marker/clip ids must not collide
         return re.sub(r"(id='|url\(#)(arr|clip\d+)", lambda mm: f"{mm.group(1)}{design_id}s{k}{mm.group(2)}", svg)
-    sheets = "".join(f"<figure>{unique_ids(svg, k)}<figcaption>{name}</figcaption></figure>"
+    sheets = "<p class='muted screen-only'>Tap a sheet to open it full screen and zoom.</p>" + "".join(
+        f"<figure class=zoomable data-title='{name}'>{unique_ids(svg, k)}<figcaption>{name}</figcaption></figure>"
                      for k, (name, svg) in enumerate(p.sheets.items()))
     return {
         "id": design_id, "title": d.title, "description": d.description, "size": p.size,
         "weight": round(p.stab.weight), "species": d.species or "", "nparts": sum(c.qty for c in p.items),
         "stain": finishes.stain(d.stain).name,
-        "thumb": re.sub(r"<defs>.*?</defs>", "", drawings.thumbnail(d)),
+        "thumb": pictures.thumbnail(d),
+        "tags": _tags(d),
         "groups": sorted({x.group for x in d.parts}),
         "model": {"parts": parts, "joints": [j for j in d.joints if j["kind"] != "glue"],
                   "gaps": explode.gaps(d)},
@@ -263,7 +322,7 @@ PAGE_CSS = """
   :root { --ink:#2b241c; --muted:#7a6f63; --line:#e3ddd3; --accent:#8a5a2b; --bg:#f4f1ec; }
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; font: 14px/1.5 system-ui, -apple-system, sans-serif; color: var(--ink); background: #fff; }
-  header { display: flex; align-items: center; gap: 18px; padding: 10px 18px; border-bottom: 1px solid var(--line); background: #fff;
+  header { display: flex; align-items: center; gap: 12px; padding: 10px 18px; border-bottom: 1px solid var(--line); background: #fff;
            position: sticky; top: 0; z-index: 5; flex-wrap: wrap; min-height: 54px; }
   header h1 { font-size: 17px; margin: 0; }
   header .meta { color: var(--muted); font-size: 13px; }
@@ -272,20 +331,27 @@ PAGE_CSS = """
   .btn.on { background: var(--ink); color: #fff; border-color: var(--ink); }
   .btn.small { padding: 2px 8px; font-size: 12px; }
   nav { display: flex; gap: 4px; margin-left: auto; }
+  .btn.action { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+  .btn.action:hover { background: var(--accent); color: #fff; }
+  .short, .brk { display: none; }
   #variant { border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; background: #fff; max-width: 260px; }
   #home { max-width: 1200px; margin: 0 auto; padding: 24px; }
   #home h2 { border: none; margin: 4px 0 4px; font-size: 22px; }
   .search { margin: 10px 0 20px; padding: 8px 12px; width: 320px; max-width: 100%; border: 1px solid var(--line); border-radius: 6px; }
-  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 18px; }
-  .card { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; cursor: pointer; background: #fff;
-          transition: box-shadow .15s, transform .15s; }
-  .card:hover { box-shadow: 0 4px 14px rgba(0,0,0,.12); transform: translateY(-2px); }
-  .card .thumb { background: #faf8f4; display: flex; justify-content: center; padding: 8px; }
-  .card .thumb svg { width: 100%; max-width: 240px; height: auto; }
-  .card .body { padding: 10px 14px 14px; }
-  .card h3 { margin: 0 0 4px; font-size: 15px; }
-  .card p { margin: 0 0 8px; font-size: 13px; color: #4b4339; }
-  .card .facts { font-size: 12px; color: var(--muted); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 18px; }
+  .grid .card { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; cursor: pointer; background: #fff;
+          transition: box-shadow .15s, transform .15s; display: flex; flex-direction: column; }
+  .grid .card:hover { box-shadow: 0 4px 14px rgba(0,0,0,.12); transform: translateY(-2px); }
+  .grid .thumb { background: #faf8f4; display: flex; justify-content: center; align-items: center; padding: 6px; }
+  .grid .thumb { height: 220px; }
+  .grid .thumb svg { width: 100%; height: 100%; display: block; }
+  .grid .body { padding: 10px 14px 14px; flex: 1; display: flex; flex-direction: column; }
+  .grid h3 { margin: 0 0 4px; font-size: 15px; }
+  .grid p { margin: 0 0 8px; font-size: 13px; color: #4b4339; }
+  .tags { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 8px; }
+  .tag { font-size: 11px; padding: 1px 8px; border-radius: 10px; background: #f3e9dc; color: #6b4520; white-space: nowrap; }
+  .tag.tool { background: #e9ecef; color: #3d4650; }
+  .grid .facts { font-size: 12px; color: var(--muted); margin-top: auto; }
   section.tab { display: none; } section.tab.on { display: block; }
   #tab-3d { position: fixed; top: var(--header-h, 54px); left: 0; right: 0; bottom: 0; } #tab-3d.on { display: block; }
   #view { position: absolute; inset: 0; background: var(--bg); }
@@ -300,12 +366,27 @@ PAGE_CSS = """
   .swatches span.on { outline: 2px solid var(--ink); outline-offset: 1px; }
   #info { bottom: 12px; left: 12px; min-width: 220px; } #info span { color: var(--muted); font-size: 12px; }
   #controls-toggle { display: none; }
-  @media (max-width: 700px) {
-    header { gap: 8px 12px; padding: 8px 12px; }
-    header h1 { font-size: 15px; }
-    header .meta { font-size: 12px; width: 100%; order: 3; }
-    nav { margin-left: 0; width: 100%; order: 4; overflow-x: auto; flex-wrap: nowrap; }
-    nav .btn { white-space: nowrap; padding: 5px 10px; }
+  @media screen and (max-width: 700px) {
+    header { gap: 6px 8px; padding: 8px 10px; }
+    header h1 { font-size: 15px; flex: 1; min-width: 0; order: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    #lib-btn { order: 0; padding: 4px 10px; }
+    #print-btn { order: 2; padding: 4px 10px; }
+    .long { display: none; } .short { display: inline; }
+    .brk { display: block; flex-basis: 100%; height: 0; order: 3; } .brk.b2 { order: 5; }
+    header .meta { font-size: 12px; order: 4; }
+    #variant { order: 4; flex: 1; min-width: 0; max-width: none; padding: 3px 6px; font-size: 13px; }
+    nav { margin-left: 0; width: 100%; order: 6; gap: 0; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+    nav .btn { flex: 1; white-space: nowrap; padding: 6px 4px; border: none; border-radius: 0; font-size: 13px; }
+    nav .btn + .btn { border-left: 1px solid var(--line); }
+    .grid { grid-template-columns: 1fr; gap: 10px; }
+    .grid .card { flex-direction: row; }
+    .grid .card:hover { transform: none; }
+    .grid .thumb { width: 118px; height: auto; flex: none; padding: 6px 4px; }
+    .grid .thumb svg { max-height: 190px; }
+    .grid .body { padding: 8px 10px 10px; }
+    .grid p { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; font-size: 12.5px; }
+    .grid h3 { font-size: 14px; }
+    .search { width: 100%; margin: 8px 0 12px; }
     #controls { top: 8px; left: 8px; right: 8px; width: auto; max-height: calc(100% - 90px); overflow-y: auto; padding: 8px 10px; }
     #controls-toggle { display: block; width: 100%; text-align: left; }
     #controls:not(.open) #controls-body { display: none; }
@@ -323,6 +404,19 @@ PAGE_CSS = """
   .muted { color: var(--muted); font-size: 12px; }
   ul.buy { padding-left: 18px; } ul.buy li { margin-bottom: 10px; }
   .cutting svg { display: block; max-width: 100%; height: auto; margin: 4px 0 10px; }
+  .zoomable { cursor: zoom-in; }
+  ul.hwlist { list-style: none; padding: 0; } ul.hwlist li { display: flex; gap: 8px; align-items: flex-start; }
+  ul.hwlist svg { width: 30px; height: 30px; flex: none; }
+  ul.tools { padding-left: 18px; } ul.tools li { margin-bottom: 8px; }
+  .narrow { display: none; }
+  .cuts td:nth-child(n+3):nth-child(-n+6) { white-space: nowrap; }
+  .rows .row { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin: 8px 0; font-size: 13px; }
+  .rows .hd { display: flex; align-items: center; gap: 6px; }
+  .rows .qty { margin-left: auto; font-weight: 700; }
+  .rows .size { font-weight: 600; margin: 2px 0; }
+  .rows .note { margin-top: 4px; color: #4b4339; }
+  .rows ul { padding-left: 18px; margin: 6px 0 0; } .rows li { margin: 4px 0; } .rows li .muted { margin-right: 4px; }
+  @media screen and (max-width: 700px) { .wide { display: none; } .narrow { display: block; } }
   ol.steps li { margin-bottom: 10px; }
   .inv { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; }
   .inv .card { border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px 8px; font-size: 13px; }
@@ -336,6 +430,12 @@ PAGE_CSS = """
   details.tools { margin: 8px 0 4px; } details.tools summary { cursor: pointer; font-weight: 600; }
   .stepgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); gap: 16px; align-items: start; }
   .step { border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px 12px; position: relative; break-inside: avoid; }
+  .stepgrid h3.phase { grid-column: 1 / -1; margin: 18px 0 -4px; font-size: 16px; color: var(--accent);
+                       border-bottom: 1px solid var(--line); padding-bottom: 3px; }
+  .stepgrid h3.phase:first-child { margin-top: 0; }
+  .step.text { grid-column: 1 / -1; display: flex; gap: 12px; align-items: baseline; padding: 8px 14px; background: #faf8f4; }
+  .step.text .num { font-size: 22px; flex: none; }
+  .step.text p { margin: 0; }
   .step .num { font-size: 34px; font-weight: 800; line-height: 1; }
   .step .pic svg { width: 100%; height: auto; display: block; }
   .step ul.lay { margin: 6px 0 0; padding-left: 18px; font-size: 12.5px; color: #4b4339; }
@@ -343,7 +443,22 @@ PAGE_CSS = """
   .lay-table { overflow-x: auto; } .lay-table td { font-size: 13px; }
   .step .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 6px; }
   .step p { margin: 4px 0 0; font-size: 14px; line-height: 1.45; }
-  @media (max-width: 700px) { .stepgrid { grid-template-columns: 1fr; } }
+  @media screen and (max-width: 700px) {
+    .stepgrid { grid-template-columns: 1fr; gap: 12px; }
+    .step { padding: 8px 10px 10px; }
+    .step .num { font-size: 26px; }
+    .inv { grid-template-columns: repeat(2, 1fr); gap: 8px; }
+    .inv .card { font-size: 12px; padding: 4px 6px 6px; }
+    .inv svg { max-height: 84px; }
+    h2 { font-size: 17px; margin-top: 22px; }
+  }
+  #zoom { position: fixed; inset: 0; z-index: 50; background: #fff; touch-action: none; }
+  #zoom-stage { position: absolute; inset: 0 0 52px 0; overflow: hidden; }
+  #zoom-stage svg { position: absolute; left: 0; top: 0; max-width: none; border: none; margin: 0; }
+  #zoom-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 52px; display: flex; align-items: center; gap: 6px;
+              padding: 0 10px; border-top: 1px solid var(--line); background: #fff; }
+  #zoom-bar .btn { min-width: 44px; height: 38px; font-size: 18px; padding: 0 10px; }
+  #zoom-title { flex: 1; min-width: 0; font-size: 13px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   ul.checks { list-style: none; padding: 0; } ul.checks li { margin: 6px 0; padding-left: 28px; position: relative; }
   .ck { position: absolute; left: 0; top: 1px; width: 20px; height: 20px; border-radius: 50%; text-align: center;
         font-weight: 700; font-size: 12px; line-height: 20px; color: #fff; }
@@ -358,7 +473,7 @@ PAGE_CSS = """
     @page sheet { size: letter landscape; margin: 0.35in; }
     html, body { height: auto; font-size: 11px; }
     * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-    header nav, header .btn, #variant, #tab-3d, #home, details.tools { display: none !important; }
+    header nav, header .btn, #variant, #tab-3d, #home, details.tools, #zoom, .screen-only { display: none !important; }
     .print-only { display: inline; }
     header { position: static; border-bottom: 2px solid var(--ink); padding: 0 0 6px; min-height: 0; }
     header h1 { font-size: 20px; }
@@ -373,12 +488,17 @@ PAGE_CSS = """
     #tab-drawings figure { page: sheet; break-before: page; margin: 0; }
     #tab-drawings figure svg { border: none; width: 100%; height: auto; max-height: 7.4in; }
     #tab-drawings figure:first-child { break-before: auto; }
-    .stepgrid { grid-template-columns: 1fr 1fr; gap: 10px; }
+    .stepgrid { display: block; }   /* grid items split across pages; inline blocks never do */
+    .stepgrid .step { display: inline-block; width: calc(50% - 6px); vertical-align: top; margin: 0 0 10px; }
+    .stepgrid .step:nth-of-type(odd) { margin-right: 8px; }
+    .stepgrid .step.text { display: flex; width: 100%; margin-right: 0; }
     .step { break-inside: avoid; padding: 6px 10px 8px; }
     .step .num { font-size: 24px; }
     .step p { font-size: 11px; }
     .inv { grid-template-columns: repeat(4, 1fr); }
     .card:hover { box-shadow: none; transform: none; }
+    .stepgrid h3.phase { break-after: avoid; margin-top: 8px; }
+    .step.text { padding: 4px 10px; } .step.text .num { font-size: 18px; }
   }
 """
 
@@ -477,9 +597,10 @@ function renderHome(filter = '') {
   $('#grid').innerHTML = LIB.filter((d) => (d.title + ' ' + d.description + ' ' + d.species).toLowerCase().includes(f))
     .map((d) => `<div class="card" data-id="${d.id}"><div class="thumb">${d.thumb}</div><div class="body">
       <h3>${d.title}</h3><p>${d.description}</p>
+      <div class="tags">${(d.tags?.joinery || []).map((t) => `<span class="tag">${t}</span>`).join('')}${(d.tags?.tools || []).map((t) => `<span class="tag tool">${t}</span>`).join('')}</div>
       <div class="facts">${d.size} · ~${d.weight} lb · ${d.nparts} parts${d.species ? ' · ' + d.species : ''}${(d.variants || []).length > 1 ? ' · ' + d.variants.length + ' versions' : ''}</div></div></div>`).join('')
     || '<p class="muted">No designs match.</p>';
-  for (const c of document.querySelectorAll('.card')) c.onclick = () => go(c.dataset.id, '3d', 'default');
+  for (const c of document.querySelectorAll('#grid .card')) c.onclick = () => go(c.dataset.id, '3d', 'default');
 }
 
 // ------------------------------------------------------------- variants
@@ -536,6 +657,7 @@ function showDesign(d, tab) {
   $('#home').classList.add('hidden');
   $('#lib-btn').classList.toggle('hidden', single);
   $('#design-nav').classList.remove('hidden');
+  $('#print-btn').classList.remove('hidden');
   $('#meta').classList.remove('hidden');
   for (const b of document.querySelectorAll('#design-nav button[data-tab]')) b.classList.toggle('on', b.dataset.tab === tab);
   for (const s of document.querySelectorAll('section.tab')) s.classList.toggle('on', s.id === 'tab-' + tab);
@@ -557,12 +679,84 @@ function route() {
   $('#home').classList.remove('hidden');
   $('#lib-btn').classList.add('hidden');
   $('#design-nav').classList.add('hidden');
+  $('#print-btn').classList.add('hidden');
   $('#meta').classList.add('hidden');
   for (const s of document.querySelectorAll('section.tab')) s.classList.remove('on');
 }
 function go(id, tab, v) {
   if (v === undefined && current && current.id === id) v = current.variant;
   location.hash = id ? `design=${id}` + (v && v !== 'default' ? `&v=${v}` : '') + `&tab=${tab}` : '';
+}
+
+// ------------------------------------------------------------- zoom
+// Tap a drawing or cutting diagram to open it full screen: drag to pan, pinch or wheel to zoom,
+// double-tap to zoom in or back out. The phone's back button closes it.
+const Z = { s: 1, x: 0, y: 0, w: 0, h: 0, svg: null, pts: new Map(), last: null, tap: 0 };
+function zApply() {
+  Z.svg.style.width = Z.w * Z.s + 'px'; Z.svg.style.height = Z.h * Z.s + 'px';
+  Z.svg.style.transform = `translate(${Z.x}px, ${Z.y}px)`;
+}
+function zFit() {
+  const st = $('#zoom-stage'), W = st.clientWidth, H = st.clientHeight, r = Z.ratio;
+  Z.w = Math.min(W - 16, (H - 16) / r); Z.h = Z.w * r; Z.s = 1;
+  Z.x = (W - Z.w) / 2; Z.y = (H - Z.h) / 2; zApply();
+}
+function zAt(f, cx, cy) {
+  const ns = Math.min(Math.max(Z.s * f, 1), 12); f = ns / Z.s;
+  Z.x = cx - (cx - Z.x) * f; Z.y = cy - (cy - Z.y) * f; Z.s = ns; zApply();
+}
+function zOpen(el) {
+  const src = el.querySelector('svg'); if (!src) return;
+  const r = src.getBoundingClientRect(); Z.ratio = r.height / r.width;
+  Z.svg = src.cloneNode(true); Z.svg.removeAttribute('width'); Z.svg.removeAttribute('height');
+  $('#zoom-stage').replaceChildren(Z.svg);
+  $('#zoom-title').textContent = el.dataset.title || '';
+  $('#zoom').classList.remove('hidden'); document.body.style.overflow = 'hidden';
+  zFit(); history.pushState({ zoom: 1 }, '');
+}
+function zHide() { $('#zoom').classList.add('hidden'); document.body.style.overflow = ''; Z.pts.clear(); }
+function zClose() { if (history.state && history.state.zoom) history.back(); else zHide(); }
+function setupZoom() {
+  const st = $('#zoom-stage'), mid = () => [st.clientWidth / 2, st.clientHeight / 2];
+  const local = (e) => { const r = st.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+  const pair = () => { const [a, b] = [...Z.pts.values()];
+    return { d: Math.hypot(a[0] - b[0], a[1] - b[1]), c: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] }; };
+  st.addEventListener('pointerdown', (e) => {
+    st.setPointerCapture(e.pointerId); Z.pts.set(e.pointerId, local(e));
+    Z.last = Z.pts.size === 2 ? pair() : null;
+    if (Z.pts.size === 1) {
+      const now = Date.now(), p = local(e);
+      if (now - Z.tap < 300) { if (Z.s > 1.05) zFit(); else zAt(3, p[0], p[1]); Z.tap = 0; } else Z.tap = now;
+    }
+  });
+  st.addEventListener('pointermove', (e) => {
+    if (!Z.pts.has(e.pointerId)) return;
+    const prev = Z.pts.get(e.pointerId), p = local(e);
+    Z.pts.set(e.pointerId, p);
+    if (Z.pts.size === 1) { Z.x += p[0] - prev[0]; Z.y += p[1] - prev[1]; zApply(); }
+    else if (Z.pts.size === 2 && Z.last) {
+      const now = pair();
+      Z.x += now.c[0] - Z.last.c[0]; Z.y += now.c[1] - Z.last.c[1];
+      zAt(now.d / Math.max(Z.last.d, 1), now.c[0], now.c[1]); Z.last = now;
+    }
+  });
+  const up = (e) => { Z.pts.delete(e.pointerId); Z.last = Z.pts.size === 2 ? pair() : null; };
+  st.addEventListener('pointerup', up); st.addEventListener('pointercancel', up);
+  st.addEventListener('wheel', (e) => { e.preventDefault(); const p = local(e); zAt(Math.exp(-e.deltaY * 0.0015), p[0], p[1]); },
+                      { passive: false });
+  for (const b of document.querySelectorAll('#zoom-bar [data-z]')) b.onclick = () => {
+    const z = b.dataset.z;
+    if (z === 'close') zClose(); else if (z === 'fit') zFit(); else zAt(z === 'in' ? 1.6 : 1 / 1.6, ...mid());
+  };
+  window.addEventListener('popstate', () => { if (!$('#zoom').classList.contains('hidden')) zHide(); });
+  window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#zoom').classList.contains('hidden')) zClose(); });
+  window.addEventListener('resize', () => { if (!$('#zoom').classList.contains('hidden')) zFit(); });
+  document.addEventListener('click', (e) => {
+    const z = e.target.closest('.doc .zoomable');
+    if (z) { zOpen(z); return; }
+    const a = e.target.closest('.doc a[data-tab]');
+    if (a && current) { e.preventDefault(); go(current.id, a.dataset.tab); }
+  });
 }
 
 // Keep the 3D view just below the header, whatever height it wraps to.
@@ -573,6 +767,7 @@ function fitHeader() {
 
 function start() {
   setupStainUI();
+  setupZoom();
   $('#joinery').onchange = (e) => window.woodplan.setJoinery(e.target.checked);
   $('#explode').oninput = (e) => window.woodplan.setExplode(e.target.value / 100);
   $('#controls-toggle').onclick = () => $('#controls').classList.toggle('open');
@@ -604,12 +799,13 @@ def site_html(payloads: list[dict], title: str = "Design Library", inline_varian
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{escape(title)}</title><style>{PAGE_CSS}</style></head>
 <body>
-<header><button id="lib-btn" class="btn">&larr; Library</button><h1 id="title">{escape(title)}</h1><div id="meta" class="meta"></div><select id="variant" class="hidden" title="Version"></select>
-<nav id="design-nav" class="hidden"><button class="btn" data-tab="3d">3D model</button><button class="btn" data-tab="bom">BOM &amp; tools</button>
-<button class="btn" data-tab="drawings">Drawings</button><button class="btn" data-tab="instructions">Instructions</button><button class="btn" id="print-btn" title="Cut list, cutting diagrams, drawings and instructions, ready to print or save as PDF">Print packet</button></nav>
+<header><button id="lib-btn" class="btn" title="Back to the library"><span class="long">&larr; Library</span><span class="short">&larr;</span></button><h1 id="title">{escape(title)}</h1>
+<i class="brk"></i><div id="meta" class="meta"></div><select id="variant" class="hidden" title="Version"></select><i class="brk b2"></i>
+<nav id="design-nav" class="hidden"><button class="btn" data-tab="3d"><span class="long">3D model</span><span class="short">3D</span></button><button class="btn" data-tab="bom"><span class="long">BOM &amp; tools</span><span class="short">BOM</span></button><button class="btn" data-tab="drawings">Drawings</button><button class="btn" data-tab="instructions"><span class="long">Instructions</span><span class="short">Steps</span></button></nav>
+<button class="btn action hidden" id="print-btn" title="Shopping list, cut list, cutting diagrams, drawings and instructions, ready to print or save as PDF">&#9113; Print</button>
 <span id="variant-label" class="print-only meta"></span></header>
 
-<main id="home" class="hidden"><h2>Design library</h2><div class="muted">{len(payloads)} design{'s' if len(payloads) != 1 else ''}. Click one to open it.</div>
+<main id="home" class="hidden"><h2>Design library</h2><div class="muted">{len(payloads)} design{'s' if len(payloads) != 1 else ''}. Tap one to open it.</div>
 <input id="search" class="search" placeholder="Search designs, e.g. lamp, oak"><div id="grid" class="grid"></div></main>
 
 <section id="tab-3d" class="tab"><div id="view"></div>
@@ -629,10 +825,13 @@ def site_html(payloads: list[dict], title: str = "Design Library", inline_varian
   <div class="muted">Drag to orbit, scroll or pinch to zoom, right-drag or two-finger drag to pan. Stain is a preview; the shopping list uses the stain chosen at build time.</div>
   </div>
 </div>
-<div id="info" class="panel">Click a part for details</div></section>
+<div id="info" class="panel">Tap a part for details</div></section>
 <section id="tab-bom" class="tab"><div class="doc" id="bom"></div></section>
 <section id="tab-drawings" class="tab"><div class="doc" id="drawings"></div></section>
 <section id="tab-instructions" class="tab"><div class="doc" id="instructions"></div></section>
+<div id="zoom" class="hidden"><div id="zoom-stage"></div><div id="zoom-bar"><span id="zoom-title"></span>
+<button class="btn" data-z="out" title="Zoom out">&minus;</button><button class="btn" data-z="fit" title="Fit" style="font-size:13px">Fit</button>
+<button class="btn" data-z="in" title="Zoom in">+</button><button class="btn" data-z="close" title="Close">&#10005;</button></div></div>
 
 <script>window.WOODPLAN_LIBRARY = {lib}; window.WOODPLAN_STAINS = {json.dumps(stains)};
 window.WOODPLAN_VARIANTS = {{}};

@@ -94,13 +94,14 @@ def build(inner_width, inner_length, back_height, front_height, flat, bottom_lif
 
     d.add_tool("Tape measure, combination square, sliding bevel, pencil", "Layout; set the bevel to the slope angle")
     d.add_tool("Circular saw with a straightedge guide, or a track saw", f"The {slope:.0f} deg slope on the sides, and crosscutting 1x12")
-    d.add_tool("Miter saw (a 12\" slider handles 1x12 in one pass)", "Crosscuts; otherwise use the circular saw")
+    d.add_tool("Miter saw (a 12\" slider handles 1x12 in one pass)", "Crosscuts; otherwise use the circular saw", optional=True)
     d.add_tool("Block plane or sanding block", "Truing the sloped edges to the line")
     d.add_tool("Loose-tenon joiner (Kreg, Festool Domino or similar) with a 1/4\" cutter", "Corner joints")
     d.add_tool("Pocket-hole jig and driver", "Bottom")
     d.add_tool("4 bar clamps, 18\" or longer", "Glue-up")
     d.add_tool("Random orbit sander; router with 1/8\" roundover (optional)", "Sanding and easing the edges")
 
+    d.phase("Prepare and cut")
     d.step("**Check your stock.** Sight down the 1x12s: wide boards often cup. Use the flattest for the sides, "
            "and put any cup facing out so the clamps pull it flat.", picture=False)
     d.step(f"**Cut the parts to length:** sides {fmt_in(SL)}, back and front {fmt_in(inner_width)}.",
@@ -110,11 +111,13 @@ def build(inner_width, inner_length, back_height, front_height, flat, bottom_lif
            "circular saw. Plane or sand to the line so both match.", focus=["Side/left", "Side/right"], as_built=True, marks=False)
     d.step(f"**Cut the bottom** from plywood, {fmt_in(inner_width)} x {fmt_in(inner_length)}, and drill the pocket "
            "holes on its underside.", focus=["Bottom"])
+    d.phase("Joinery")
     d.step("**Cut the mortises:** two in each end of the front, three in each end of the back, and the matching "
            f"ones in the inside face of the sides. Set the depth to {fmt_in(INTO_SIDE)} in the sides so nothing breaks "
            f"through the 3/4\" stock, and {fmt_in(INTO_END)} in the end grain of the front and back. Register the "
            "joiner off the bottom edge of every part so the bottoms come out flush.",
            focus=["Side/left", "Front", "Back"], zoom="mortise")
+    d.phase("Assemble")
     d.step("**Sand everything to 180** and dry-fit the box.", picture=False)
     d.step("**Start the glue-up with the left side,** inside face up.", add=["Side/left"])
     d.step("**Glue the front and back into it,** glue and a tenon in every mortise.", add=["Front", "Back"],
@@ -124,6 +127,7 @@ def build(inner_width, inner_length, back_height, front_height, flat, bottom_lif
     d.step(f"**Fit the bottom.** Turn the box over, slide the bottom in on {fmt_in(bottom_lift)} spacers so it stands "
            "just above the bench, then drive the pocket screws.",
            add=["Bottom"], explode=(0, 0, -8), view="under", hardware=[("Pocket screws", 10)])
+    d.phase("Finish")
     d.step("**Ease the edges**, especially the top of the sloped sides where your hands go. Stain and finish, "
            "then add felt pads.", hardware=[("Felt pads", 4)])
     d.notes = [

@@ -259,7 +259,8 @@ def _voids_svg(p: Part, cam, tf, offset, pale, others=()) -> list[str]:
 
 
 def picture(design: Design, old: list, new: list, letters: dict, *, explode=None, view="front",
-            w: int = 460, h: int = 330, labels: bool = True, window=None, zoom=None, marks: bool = True) -> str:
+            w: int = 460, h: int = 330, labels: bool = True, window=None, zoom=None, marks: bool = True,
+            margin: float | None = None) -> str:
     """Draw `old` parts pale and `new` parts bold (pulled out by `explode`), labelling the new ones.
 
     `window` = (world point, radius) frames just that area (for close-ups). With `zoom`, holes too
@@ -276,7 +277,7 @@ def picture(design: Design, old: list, new: list, letters: dict, *, explode=None
         pts = [cam.project(tuple(c[i] + r * (j == i) * sg for i in range(3))) for j in range(3) for sg in (-1, 1)]
     x0, x1 = min(x for x, _ in pts), max(x for x, _ in pts)
     y0, y1 = min(y for _, y in pts), max(y for _, y in pts)
-    m = 4 if window else 44
+    m = margin if margin is not None else 4 if window else 44
     s = min((w - 2 * m) / max(x1 - x0, 1e-6), (h - 2 * m) / max(y1 - y0, 1e-6))
     ox = (w - (x1 - x0) * s) / 2 - x0 * s
     oy = (h - (y1 - y0) * s) / 2 - y0 * s
@@ -475,3 +476,13 @@ def hardware_icon(desc: str) -> str:
     else:
         body = f"<rect x='8' y='10' width='24' height='20' rx='3' {g}/><path d='M8 16 h24' {g}/>"
     return f"<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40' width='34' height='34'>{body}</svg>"
+
+
+def thumbnail(design: Design, w: int = 240) -> str:
+    """The finished piece from the front left, for library cards: as tall as the piece needs, within limits."""
+    cam = Camera("front")
+    pts = [cam.project(q) for p in design.parts for q in p.points(12)]
+    pw = max(x for x, _ in pts) - min(x for x, _ in pts)
+    ph = max(y for _, y in pts) - min(y for _, y in pts)
+    h = int(min(max(w * ph / max(pw, 1e-6), w * 0.6), w * 1.5))
+    return picture(design, [], design.parts, {}, w=w, h=h, labels=False, marks=False, margin=8)

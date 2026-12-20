@@ -65,12 +65,20 @@ A design file outside the library also works: `python3 -m woodplan build path/to
   screws and figure-8 fasteners. **Explode** pulls the parts apart: tenons and dowels float
   between the two parts they join, lined up with both mortises, and screws travel with the part
   they go through.
-- **BOM & tools**: cut list, shopping list, and to-scale **cutting diagrams** for every board and
-  sheet (sheets are broken down in rip strips, grain along each part's length).
-- **Instructions**: picture steps with holes drawn where they are drilled, and round close-ups
-  when they would be too small to read. Ends with the weight, stability and **checks**.
-- **Print packet**: the button (or the browser's Print) lays out the cut list, cutting diagrams,
-  drawings (landscape pages) and two-column steps for printing or saving as PDF.
+- **BOM & tools**, in the order you use it: the shopping list (lumber, then hardware and
+  supplies), to-scale **cutting diagrams** for every board and sheet (sheets are broken down in rip
+  strips, grain along each part's length), the cut list, and the tools (must have, then helpful).
+- **Drawings**: the sheets at full width. Tap one (or a cutting diagram) to open it full screen:
+  drag to pan, pinch or scroll to zoom, double-tap to zoom in or back out; the back button closes it.
+- **Instructions**: the parts inventory, then picture steps grouped in phases (prepare and cut,
+  joinery, assemble, finish), with holes drawn where they are drilled and round close-ups when they
+  would be too small to read. Text-only steps are a compact full-width row. The joint layout follows
+  the steps as a reference, then the finish, weight, stability and **checks**.
+- **Print**: the button (or the browser's Print) lays out the shopping list, cutting diagrams, cut
+  list, drawings (landscape pages) and two-column steps for printing or saving as PDF.
+- The page is laid out for phones first: on a narrow screen the tabs shorten to 3D / BOM / Drawings
+  / Steps, the cut list and joint layout become one card per part instead of wide tables, and the
+  library is a list with a 3/4 view of each piece, its joinery and any special tools it needs.
 
 ## Stains in the 3D view
 
@@ -107,6 +115,7 @@ to `--stain` at build time.
   `view="front"`, `"back"` or `"under"`, or have no picture (`picture=False`). Parts are referred to
   as `"Name"`, `"Name/tag"`, or with wildcards (`"Apron/front, *"`). Dados, notches, holes and slots
   are cut into the pictures; each part gets a letter that matches the "What's in it" inventory.
+  `design.phase("Joinery")` before a step starts a new phase heading over it and the steps after.
 - Joinery is placed from where parts touch: `design.dowels("Apron", "Leg", n=2)`,
   `design.pocket_screws("Shelf", "Apron", n=2, face="down")` (face: `inside`, `outside`, `up`,
   `down`, `front`, `back`, `left`, `right`), `design.screws(a, b)`, `design.fig8(a, b)` and
@@ -138,13 +147,14 @@ to `--stain` at build time.
   line (the joiner or jig fence setting, e.g. "5/8\" from the outside face") and the centres along
   it from a named end or edge, and the depth. Faces are named from the middle of the footprint
   (inside/outside, top/bottom, left/right on the centre line); heights are from the bottom on
-  uprights and on parts standing on the floor, otherwise from the top. It is a table above the
+  uprights and on parts standing on the floor, otherwise from the top. It is a reference table after the
   steps and in plan.md, and each step that cuts joints lists its rows: a step with
   `zoom="mortise"` (or another kind) gets every mark of that kind, a marking-out step gets the
   marks on the parts it shows.
 - `design.load("Shelf", 20, "books")` declares what a shelf carries (lb per running foot) for the
   sag check.
-- `design.add_tool(tool, use)` lists the tools needed; `design.load_points` names points
+- `design.add_tool(tool, use)` lists the tools needed (`optional=True` for one that helps but has a
+  way round it, listed under Helpful); `design.load_points` names points
   (e.g. a hanging shade) for the tip-over check.
 
 ## Weight and stability

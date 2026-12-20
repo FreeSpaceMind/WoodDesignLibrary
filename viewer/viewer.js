@@ -433,7 +433,7 @@ function load(model) {
   joinMeshes = [];
   hidden.clear();
   selected = null;
-  if (info) info.innerHTML = 'Click a part for details';
+  if (info) info.innerHTML = 'Tap a part for details';
   const bounds = new THREE.Box3();
   model.parts.forEach((p, i) => {
     const mesh = makeMesh(p, i);
@@ -493,7 +493,7 @@ renderer.domElement.addEventListener('click', (e) => {
     const p = selected.userData;
     info.innerHTML = `<b>${p.letter ? p.letter + ' · ' : ''}${p.label}</b><br>${p.dims}<br><span>${p.material}</span>`;
   } else {
-    info.innerHTML = 'Click a part for details';
+    info.innerHTML = 'Tap a part for details';
   }
 });
 

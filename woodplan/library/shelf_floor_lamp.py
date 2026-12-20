@@ -133,7 +133,7 @@ def build(width, frame_height, shade_height, shelf_tops, leg, stock_t, stock_w, 
 
     # --- tools
     d.add_tool("Tape measure, combination square, pencil", "Layout")
-    d.add_tool("Digital calipers", "Checking the actual stock sizes")
+    d.add_tool("Digital calipers", "Checking the actual stock sizes", optional=True)
     d.add_tool("Miter saw with a stop block (or circular saw and speed square)", "Crosscutting legs, aprons and crossbar to identical lengths")
     d.add_tool("Circular saw and straightedge guide, or table saw", "Cutting the plywood shelves")
     d.add_tool("Jigsaw or handsaw", "Notching the shelf corners")
@@ -147,12 +147,14 @@ def build(width, frame_height, shade_height, shelf_tops, leg, stock_t, stock_w, 
 
     lv = ", ".join(f"{z - apron_h:g}\"" for z in levels + [frame_height])
     modules = ["Apron/front, *", "Apron/back, *", "Shelf", "Crossbar"]
+    d.phase("Prepare and cut")
     d.step(f"**Check your stock.** Measure the legs ({fmt_in(leg)} square) and 1x2s ({fmt_in(stock_t)} x {fmt_in(stock_w)}) "
            "with calipers. If they differ, rerun with `--set leg=... --set stock_t=... --set stock_w=...`. "
            "Sight down each board and reject bowed or twisted ones.", picture=False)
     d.step("**Cut the legs** to length with a stop block so all four are identical.", focus=["Leg"], marks=False)
     d.step(f"**Cut the aprons and crossbar** with a stop block so all {4 * n_levels} aprons are identical. This matters more than "
            "the exact number.", focus=["Apron/front, level 1", "Apron/front, top", "Crossbar"], marks=False)
+    d.phase("Joinery")
     d.step(f"**Cut the mortises** with the loose-tenon joiner: one centred in each apron end, {fmt_in(INTO_APRON)} deep, "
            f"and a matching one in the leg, {fmt_in(INTO_LEG)} deep. Apron bottoms sit at {lv} from the floor; reference "
            f"the joiner's fence off the outside face of the leg and shim it {fmt_in(apron_inset)} so the setback comes out "
@@ -164,6 +166,7 @@ def build(width, frame_height, shade_height, shelf_tops, leg, stock_t, stock_w, 
            focus=["Apron/front, top", "Crossbar"], zoom=False, marks=False)
     d.step("**Cut the shelves** from plywood, notch the corners with a jigsaw or handsaw, and drill pocket holes on the "
            "underside (2 per edge). Drill the 7/16\" hole in the centre of the crossbar.", focus=["Shelf/level 1", "Crossbar"])
+    d.phase("Assemble")
     d.step("**Sand every part to 180 grit** before assembly and break the sharp edges.", picture=False)
     d.step("**Build the level modules.** For each shelf, glue and screw it between a front and a back apron, flat on "
            "the bench with the tops flush. At the top level, glue the crossbar into the notches of the top front and "
@@ -179,6 +182,7 @@ def build(width, frame_height, shade_height, shelf_tops, leg, stock_t, stock_w, 
            "side frame. Clamp, check square by measuring the diagonals, and drive the pocket screws from each shelf "
            "into the side aprons.", add=modules, explode=(0, -14, 0),
            hardware=[("Loose tenons", n_levels * 4), ("Pocket screws", len(levels) * 4), ("Wood glue", 1)])
+    d.phase("Finish and wire")
     d.step("**Stain and finish** before wiring (see Finish).", picture=False)
     d.step("**Wire it.** Pass the lamp pipe through the crossbar with a washer and locknut on each side, and assemble "
            "the socket following the kit (the ribbed, neutral wire goes to the silver screw). Clip the cord down the "

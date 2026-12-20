@@ -129,10 +129,12 @@ def build(rail_spacing, inner_length, side_height, notch_depth, lip_height, stop
     d.add_tool("Sanding block; 1/16\" roundover or a few strokes of sandpaper", "Easing the edges so jackets don't scuff")
 
     rip = f", ripped to {fmt_in(stop_w)} wide" if stop_w < _board(stop_w)[1] - 1e-6 else ""
+    d.phase("Prepare and cut")
     d.step(f"**Cut the pieces:** two side rails at {fmt_in(side_len)} from {keys['side']}, the front lip at "
            f"{fmt_in(cross_len)} from {keys['lip']}, and the back stop at {fmt_in(cross_len)} from {keys['stop']}{rip}. "
            f"Bevel the stop's bottom edge at {stop_angle:g} deg (tilt the saw blade to {stop_angle:g} deg).",
            focus=["Back stop"])
+    d.phase("Joinery")
     d.step(f"**Mark the lip notches.** Tape the two rails together and mark across both at once, {fmt_in(OH)} from "
            f"the front end, {fmt_in(T)} wide. Set a marking gauge to {fmt_in(notch_depth)} and mark the depth on both faces.",
            focus=["Side rail"])
@@ -143,6 +145,7 @@ def build(rail_spacing, inner_length, side_height, notch_depth, lip_height, stop
     d.step("**Cut the notches.** Saw the walls to the depth line (follow the bevel lines on the angled ones), add a few "
            "kerfs between them, knock out the waste and pare the bottom flat. Test with the actual piece and pare "
            "a little at a time until it's a snug push fit.", picture=False)
+    d.phase("Assemble")
     d.step("**Sand to 180** and ease every edge, especially the tops of the rails where the records sit, the inside "
            "of the lip and the top of the stop.", picture=False)
     d.step(f"**Lay out the rails** on a flat surface, notches up, {fmt_in(rail_spacing)} apart outside to outside.",
@@ -153,6 +156,7 @@ def build(rail_spacing, inner_length, side_height, notch_depth, lip_height, stop
     d.step(f"**Glue in the back stop,** leaning back {stop_angle:g} deg on its bevel. Check square across the "
            "diagonals and clamp the rails lightly against the lip and stop while the glue dries.",
            add=["Back stop"], explode=(0, 0, 4.0), hardware=[("Wood glue", 1)])
+    d.phase("Finish")
     d.step("**Finish** with hardwax oil or a wipe-on poly, then stick the pads under the rail ends.",
            hardware=[("Cork or felt pads", 4)])
     d.notes = [

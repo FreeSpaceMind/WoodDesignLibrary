@@ -180,7 +180,7 @@ def build(width, height, shelves, lp_shelf, radius, ears, hand_slots, steel_rods
     if steel_rods or hand_slots:
         d.add_tool("Drill" + (", 7/16\" bit" if steel_rods else "") + (f"; {fmt_in(SLOT_D)} Forstner bit or hole saw" if hand_slots else ""),
                    "; ".join(x for x, on in (("Rod holes", steel_rods), ("the ends of the hand slots", hand_slots)) if on))
-    d.add_tool("Flush-trim bit or sanding block; 1/8\" roundover bit (optional)", "Smoothing the curves; easing edges")
+    d.add_tool("Flush-trim bit or sanding block; 1/8\" roundover bit", "Smoothing the curves; easing edges", optional=True)
     if steel_rods:
         d.add_tool("Hacksaw or angle grinder with cut-off wheel, metal file", "Cutting the tube and threaded rod")
     d.add_tool("Pocket-hole jig", "Rails")
@@ -190,12 +190,14 @@ def build(width, height, shelves, lp_shelf, radius, ears, hand_slots, steel_rods
     lp = f" The bottom opening is {fmt_in(clears[0])} for LPs." if lp_shelf and n > 2 else ""
     rail_names = "kick rail, back rail and wall rail" if mid is not None else "kick rail and wall rail"
     rail_refs = ["Kick rail", "Wall rail"] + (["Back rail"] if mid is not None else [])
+    d.phase("Prepare and cut")
     d.step(f"**Break down the sheet.** Rip four strips {fmt_in(D)} wide from the 48\" side. Crosscut two sides at "
            f"{fmt_in(H)} and {n} shelves at {fmt_in(shelf_len)}. Mark the good face and the front edge of each.",
            focus=["Side", "Shelf/bottom"])
     d.step("**Lay out the sides as a mirrored pair,** inside faces toward each other, bottoms aligned. "
            "Mark every dado across both at once so they can't disagree.",
            focus=["Side/left", "Side/right"], as_built=True)
+    d.phase("Joinery and shaping")
     d.step(f"**Rout the dados** {fmt_in(DADO)} deep, front to back, with the router running against a clamped "
            "straightedge. Test the fit on scrap first: plywood is usually under 3/4\", so a plywood bit or two passes "
            "gives a snug fit.", picture=False)
@@ -214,6 +216,7 @@ def build(width, height, shelves, lp_shelf, radius, ears, hand_slots, steel_rods
         d.step("**Cut the tubes and rods.** Cut tube with a hacksaw or cut-off wheel, square the ends with a file, and "
                "paint or blacken them along with the rods.", focus=["Tube/1"],
                hardware=[("3/8\" threaded rod", nr), ("Black spray paint", 1)])
+    d.phase("Assemble")
     d.step("**Sand everything to 180**, ease the edges, and dry-fit.", picture=False)
     if front_edge:
         d.step(f"**Glue a front edge under every shelf but the bottom one,** on edge, flush with the shelf's front edge "
@@ -233,6 +236,7 @@ def build(width, height, shelves, lp_shelf, radius, ears, hand_slots, steel_rods
     d.step(f"**Glue and screw the {rail_names}** under their shelves while the glue is wet, screws from the back.",
            add=rail_refs, explode=(0, 8, 0), view="back",
            hardware=[("Pocket screws", 4 * rails), ("Wood glue", 1)])
+    d.phase("Finish and install")
     d.step("**Finish.** Clear hardwax oil or water-based polyurethane. The exposed plywood edges are part of the look: "
            "sand them well and seal them with an extra coat.", picture=False)
     d.step("**Anchor it to the wall.** Find a stud and drive two screws through the wall rail. Do this before loading it.",

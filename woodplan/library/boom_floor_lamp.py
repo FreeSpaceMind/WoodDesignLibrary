@@ -225,7 +225,7 @@ def build(footprint, pivot_low, height_adjust, height_step, setting, boom_angle,
 
     # ---------------------------------------------------------------- tools
     d.add_tool("Tape measure, combination square, sliding bevel, pencil", "Layout; the bevel sets the slot angle")
-    d.add_tool("Digital calipers", "Checking stock sizes and the sleeve fit")
+    d.add_tool("Digital calipers", "Checking stock sizes and the sleeve fit", optional=True)
     d.add_tool("Table saw", "Ripping the sleeve walls from 1x4 (and the post from 8/4, unless the yard does it)")
     d.add_tool("Miter saw with a stop block", "Crosscuts")
     d.add_tool("Handsaw or bandsaw, chisel or coping saw", "The open slot in the top of the post")
@@ -237,19 +237,22 @@ def build(footprint, pivot_low, height_adjust, height_step, setting, boom_angle,
     d.add_tool("Bar clamps (4, 18\"+) and spring clamps (8)", "Base band and sleeve glue-ups")
     d.add_tool("Drill/driver", "Screws")
     d.add_tool("Random orbit sander", "Sanding")
-    d.add_tool("Metal drill bits and countersink (only if you drill the plate yourself)", "Steel plate holes")
+    d.add_tool("Metal drill bits and countersink (only if you drill the plate yourself)", "Steel plate holes", optional=True)
 
     walls = ["Sleeve wall", "Sleeve wall, drilled"]
+    d.phase("Prepare and cut")
     d.step(f"**Check your stock.** The plan assumes 1x stock is 3/4\" thick, 1x3 is 2-1/2\" wide, 1x4 is 3-1/2\" wide, "
            f"and the post is {fmt_in(post)} square. Measure yours. The sleeve fit depends on the post size and the 1x "
            "thickness.", picture=False)
     d.step("**Make the post.** Rip it square from 8/4 stock if needed, then cut it to length.", focus=["Post"])
+    d.phase("Joinery")
     d.step(f"**Cut the boom slot.** Mark a 3/4\" slot centred on the top of the post, {fmt_in(slot_depth)} deep at its "
            f"low side, with the bottom sloping up at {boom_angle:g} degrees toward the shade side. Saw down both sides, "
            "then remove the waste with a coping saw or chisel. Pare until the boom slides in snugly.", focus=["Post"])
     d.step(f"**Drill the post.** On a drill press, drill the {n_holes} height holes and the boom-pin hole, all through "
            "the slot cheeks' direction. Clamp the boom in the slot at its angle and drill its pin hole through the "
            "post holes so they line up.", focus=["Post", "Boom"])
+    d.phase("Assemble")
     d.step(f"**Build the sleeve.** Rip the walls from 1x4 and cut them to {fmt_in(sleeve_h)}. Wrap the post in one layer "
            "of masking tape for clearance and wax it, then glue the walls around it in a pinwheel. Slide the post out "
            "before the glue fully cures; it should slide without binding. Drill the pin hole through the two drilled "
@@ -264,6 +267,7 @@ def build(footprint, pivot_low, height_adjust, height_step, setting, boom_angle,
            "in, square to the deck (check two directions). Glue the collar pieces around it on the deck, then drive two "
            "screws up through the deck into each collar piece.", add=walls + ["Collar", "Collar end"],
            explode=(0, 0, 10), hardware=[("5-minute epoxy", 1), ("#8 x 1-1/2\" wood screws", 8)])
+    d.phase("Finish and install")
     d.step("**Stain and finish** everything except the inside of the sleeve and the post's sliding length: wax those "
            "instead (see Finish).", picture=False)
     if plate_t > 0:

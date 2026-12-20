@@ -315,7 +315,8 @@ class Design:
     notes: list = field(default_factory=list)      # design notes / safety / options
     height_marks: list = field(default_factory=list)  # (z, label) shown on the front elevation
     load_points: list = field(default_factory=list)   # (label, (x, y, z)): how hard a pull here tips it
-    tools: list = field(default_factory=list)      # (tool, what it's used for)
+    tools: list = field(default_factory=list)      # (tool, what it's used for, optional)
+    phases: list = field(default_factory=list)     # (index of the first step, heading), see phase()
     species: str | None = None    # main wood, used for finishing advice
     stain: str | None = None      # set by the CLI / output stage
     joints: list = field(default_factory=list)     # fasteners for the 3D view, from dowels(), pocket_screws() ...
@@ -332,8 +333,13 @@ class Design:
                 raise KeyError(f"part {p.name!r} uses unknown material {p.material!r}")
             self.parts.append(p)
 
-    def add_tool(self, tool: str, use: str = "") -> None:
-        self.tools.append((tool, use))
+    def add_tool(self, tool: str, use: str = "", optional: bool = False) -> None:
+        """A tool the build needs. `optional` for one that helps but has a way round it."""
+        self.tools.append((tool, use, optional))
+
+    def phase(self, name: str) -> None:
+        """Start a group of build steps under a heading ("Cut", "Joinery", "Assemble", "Finish")."""
+        self.phases.append((len(self.steps), name))
 
     def step(self, text: str, **kw) -> Step:
         st = Step(text, **kw)

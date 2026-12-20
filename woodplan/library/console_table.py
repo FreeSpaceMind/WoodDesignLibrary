@@ -110,8 +110,9 @@ def build(length, height, end_overhang, side_overhang, stretcher_z, species):
     d.add_tool("Drill and 3/4\" Forstner bit", "Shallow recesses for the figure-8 fasteners")
     d.add_tool("4 bar clamps (24\"+) and 2 long clamps or a strap", "Frame glue-up")
     d.add_tool("Random orbit sander, 80 to 180 grit", "Construction lumber needs more sanding than hardwood")
-    d.add_tool("Hand plane (optional)", "Flattening the top and removing mill marks")
+    d.add_tool("Hand plane", "Flattening the top and removing mill marks", optional=True)
 
+    d.phase("Prepare and cut")
     d.step("**Choose and acclimate the lumber.** Construction lumber is often wet. Pick straight, flat boards with few "
            "knots, and stack them indoors with spacers for 1-2 weeks before cutting. Check the 2x2s especially; if "
            "they're poor, rip straight 2x4s in half instead (table saw).", picture=False)
@@ -120,11 +121,13 @@ def build(length, height, end_overhang, side_overhang, stretcher_z, species):
            focus=["Leg/front left", "Long apron/front", "End apron/left", "Stretcher/front", "End rail/left"], marks=False)
     d.step("**Sand all faces to 120 before assembly.** Mill marks and printed grade stamps are much easier to remove now.",
            picture=False)
+    d.phase("Joinery")
     d.step(f"**Cut the mortises.** Mark every joint across the meeting parts with the frame dry-clamped, then cut: "
            f"two in each end of every apron and one in each end of every stretcher and end rail, {fmt_in(INTO_RAIL)} deep; "
            f"the matching ones in the legs only {fmt_in(INTO_LEG)} deep, so the two mortises at each corner don't meet "
            "inside the leg. Register the joiner off the outside faces so everything comes out flush.",
            focus=["Leg/front left", "Long apron/front", "End apron/left", "Stretcher/front", "End rail/left"], zoom="mortise")
+    d.phase("Assemble")
     d.step("**Build the two end frames.** For each end, glue the tenons in and clamp an end apron (flush with the leg tops) and an "
            f"end rail (bottom at {fmt_in(stretcher_z)}) between two legs. Use a spacer block to set the rail height.",
            add=["Leg", "End apron", "End rail"], hardware=[("Loose tenons", 2 * (2 * 2 + 2)), ("Wood glue", 1)])
@@ -137,6 +140,7 @@ def build(length, height, end_overhang, side_overhang, stretcher_z, species):
     d.step(f"**Attach the top** upside down on a blanket: centre the frame, {fmt_in(end_overhang)} in from each end, and "
            "screw the fasteners into the underside. Don't glue the top.", add=["Top"], explode=(0, 0, 8),
            hardware=[("Figure-8 fasteners", n_fig8)])
+    d.phase("Finish")
     d.step("**Finish-sand to 180, stain and finish.** Fir is blotchy; the conditioner listed in the supplies matters.",
            hardware=[("Felt pads", 4)])
     d.notes = [
