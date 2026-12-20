@@ -61,8 +61,8 @@ A design file outside the library also works: `python3 -m woodplan build path/to
 - **3D model**: wood is textured by species (ring-porous oak and ash, smooth walnut and cherry,
   faint maple, strongly banded fir and pine), with end grain on board ends and the plies showing
   on plywood edges; steel is brushed metal. The textures are drawn in the browser, so the page
-  stays one offline file. **See-through** makes the wood translucent to show dowels, screws and
-  figure-8 fasteners.
+  stays one offline file. **See-through** makes the wood translucent to show loose tenons, dowels,
+  screws and figure-8 fasteners.
 - **BOM & tools**: cut list, shopping list, and to-scale **cutting diagrams** for every board and
   sheet (sheets are broken down in rip strips, grain along each part's length).
 - **Instructions**: picture steps with holes drawn where they are drilled, and round close-ups
@@ -107,11 +107,17 @@ to `--stain` at build time.
   are cut into the pictures; each part gets a letter that matches the "What's in it" inventory.
 - Joinery is placed from where parts touch: `design.dowels("Apron", "Leg", n=2)`,
   `design.pocket_screws("Shelf", "Apron", n=2, face="down")` (face: `inside`, `outside`, `up`,
-  `down`, `front`, `back`, `left`, `right`), `design.screws(a, b)` and `design.fig8(a, b)`. Every
-  pair of an `a` part and a `b` part that touch face to face gets the fasteners spaced along the
-  contact. Holes show in the step pictures (hide them with `Step(marks=False)` before they are
-  drilled; `zoom="pocket"` picks which holes get the close-up) and the fasteners in the 3D view.
-  Parts must not be rotated.
+  `down`, `front`, `back`, `left`, `right`), `design.screws(a, b)`, `design.fig8(a, b)` and
+  `design.tenons("Apron", "Leg", n=1, thick=0.25, width=1.0, into_b=0.5, into_a=1.0)` for loose
+  tenons (Domino or Kreg style; `into_b` is the mortise depth in `b`, `into_a` in `a`). A tenon's
+  width runs along the longer side of the contact, upright when the contact is square. Every pair of
+  an `a` part and a `b` part that touch face to face gets the fasteners spaced along the contact.
+  Holes and mortises show in the step pictures (hide them with `Step(marks=False)` before they are
+  cut, which also lays the parts flat; `zoom="pocket"`, `"bore"`, `"mortise"` or `"recess"` picks
+  which marks get the close-up and face up, and `zoom=False` turns the close-up off) and the
+  fasteners in the 3D view. Parts must not be rotated.
+- Half-laps and housings are `notch` features: overlap the two parts in the model and notch one or
+  both (see the shelf lamp's crossbar and the record stand).
 - `design.load("Shelf", 20, "books")` declares what a shelf carries (lb per running foot) for the
   sag check.
 - `design.add_tool(tool, use)` lists the tools needed; `design.load_points` names points
@@ -128,11 +134,13 @@ the outline of all parts touching the floor. These are static estimates.
 Each build checks:
 
 - **Sag** of loaded shelves: deflection = 5wL⁴/384EI with stiffness per species, times 1.5 for
-  creep, against 0.02" per foot of span. A shelf with a rail glued under its length is reported
-  as carried by the rail (not calculated).
+  creep, against 0.02" per foot of span. A rail or edge glued under the shelf is counted as one
+  composite beam; one held with figure-8s is counted separately (fastened, not glued).
 - **Dowels**: at least 1/8" of wood around each hole, and none deep enough to break through.
+- **Tenons**: at least 1/8" of wood around each mortise, none breaking through, and no two mortises
+  in the same part running into each other (e.g. two aprons meeting at a leg).
 - **Stock**: parts wider than their board, or using most of the longest board.
-- **Hardware**: the dowels, pocket screws and figure-8s placed in the model match the hardware list.
+- **Hardware**: the tenons, dowels, pocket screws and figure-8s placed in the model match the hardware list.
 
 ## Current limitations
 

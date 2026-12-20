@@ -1,8 +1,8 @@
 """Console table: long narrow table on a 2x2 frame with a 2x10 top, in any length up to about 8'.
 
 All construction lumber from a home center: 2x10 top, 2x4 aprons, 2x2 legs and stretchers.
-The frame is glued and pocket-screwed with the holes on hidden faces; the top is held with
-figure-8 fasteners so it can move with the seasons.
+The aprons and stretchers join the legs with glued loose tenons (cut with a loose-tenon joiner such
+as Kreg's or Festool's Domino); the top is held with figure-8 fasteners so it can move with the seasons.
 """
 import math
 
@@ -29,6 +29,9 @@ VARIANTS = {
 
 TH = 1.5                     # actual thickness of 2x stock
 TOP_W, APRON_H, LEG = 9.25, 3.5, 1.5   # 2x10, 2x4, 2x2
+# Loose tenons. Check these against your joiner's cutters and tenon stock. In the 1-1/2" legs the
+# mortises from the two directions are only INTO_LEG deep, so they don't meet in the middle.
+TENON_T, TENON_W, INTO_LEG, INTO_RAIL = 0.25, 1.0, 0.5, 1.0
 
 
 def build(length, height, end_overhang, side_overhang, stretcher_z, species):
@@ -66,14 +69,14 @@ def build(length, height, end_overhang, side_overhang, stretcher_z, species):
 
     az = leg_h - APRON_H
     end_len = frame_d - 2 * LEG
-    apron_note = "Two pocket holes each end, on the inside face."
+    apron_note = "Two loose tenons each end."
     d.add(
         Part("Long apron", (x0 + LEG, y0, az), (span, TH, APRON_H), "2x4", tag="front", grain="x", notes=apron_note),
         Part("Long apron", (x0 + LEG, y1 - TH, az), (span, TH, APRON_H), "2x4", tag="back", grain="x", notes=apron_note),
         Part("End apron", (x0, y0 + LEG, az), (TH, end_len, APRON_H), "2x4", tag="left", grain="y", notes=apron_note),
         Part("End apron", (x1 - TH, y0 + LEG, az), (TH, end_len, APRON_H), "2x4", tag="right", grain="y", notes=apron_note),
     )
-    st_note = "One pocket hole each end, on the bottom face."
+    st_note = "One loose tenon each end."
     d.add(
         Part("Stretcher", (x0 + LEG, y0, stretcher_z), (span, LEG, LEG), "2x2", tag="front", grain="x", group="stretchers", notes=st_note),
         Part("Stretcher", (x0 + LEG, y1 - LEG, stretcher_z), (span, LEG, LEG), "2x2", tag="back", grain="x", group="stretchers", notes=st_note),
@@ -87,21 +90,23 @@ def build(length, height, end_overhang, side_overhang, stretcher_z, species):
     d.load_points = [("front edge of the top", (L / 2, 0, H))]
 
     n_fig8 = 2 * max(2, math.ceil(span / 16)) + 2
-    d.pocket_screws("Long apron", "Leg", n=2, face="inside")
-    d.pocket_screws("End apron", "Leg", n=2, face="inside")
-    d.pocket_screws("Stretcher", "Leg", n=1, face="down")
-    d.pocket_screws("End rail", "Leg", n=1, face="down")
+    tenon = dict(thick=TENON_T, width=TENON_W, into_b=INTO_LEG, into_a=INTO_RAIL)
+    for part, n in (("Long apron", 2), ("End apron", 2), ("Stretcher", 1), ("End rail", 1)):
+        d.tenons(part, "Leg", n=n, **tenon)
+    n_tenons = sum(1 for j in d.joints if j["kind"] == "tenon")
+    tenon_desc = f"Loose tenons, {fmt_in(TENON_T)} x {fmt_in(TENON_W)} x {fmt_in(INTO_LEG + INTO_RAIL)}"
     d.fig8("Long apron", "Top", n=(n_fig8 - 2) // 2)
     d.fig8("End apron", "Top", n=1)
     d.load("Top", 15, "lamps and books")
-    d.add_hardware("2-1/2\" coarse-thread pocket screws", 4 * 2 * 2 + 4 * 2, "Aprons (2 per end) and stretchers (1 per end)")
+    d.add_hardware(tenon_desc, n_tenons, "Aprons (2 per end) and stretchers (1 per end). Buy the joiner's tenon stock "
+                   "or cut them from strip; the size depends on your cutter")
     d.add_hardware("Figure-8 tabletop fasteners, with screws", n_fig8, "About every 16\" along the long aprons, one per end apron")
     d.add_hardware("Wood glue (PVA)", 1)
     d.add_hardware("Felt pads", 4)
 
     d.add_tool("Tape measure, combination square, pencil", "Layout")
     d.add_tool("Miter saw with a stop block, or circular saw and speed square", "Crosscuts, with identical lengths for matching parts")
-    d.add_tool("Pocket-hole jig set for 1-1/2\" stock, and driver", "Frame joints")
+    d.add_tool(f"Loose-tenon joiner (Kreg, Festool Domino or similar) with a {fmt_in(TENON_T)} cutter", "Mortises for the frame joints")
     d.add_tool("Drill and 3/4\" Forstner bit", "Shallow recesses for the figure-8 fasteners")
     d.add_tool("4 bar clamps (24\"+) and 2 long clamps or a strap", "Frame glue-up")
     d.add_tool("Random orbit sander, 80 to 180 grit", "Construction lumber needs more sanding than hardwood")
@@ -115,15 +120,18 @@ def build(length, height, end_overhang, side_overhang, stretcher_z, species):
            focus=["Leg/front left", "Long apron/front", "End apron/left", "Stretcher/front", "End rail/left"], marks=False)
     d.step("**Sand all faces to 120 before assembly.** Mill marks and printed grade stamps are much easier to remove now.",
            picture=False)
-    d.step("**Drill pocket holes:** two in each end of every apron (inside face), one in each end of every stretcher "
-           "and end rail (bottom face).", focus=["Long apron/front", "End apron/left", "Stretcher/front", "End rail/left"])
-    d.step("**Build the two end frames.** For each end, glue and screw an end apron (flush with the leg tops) and an "
+    d.step(f"**Cut the mortises.** Mark every joint across the meeting parts with the frame dry-clamped, then cut: "
+           f"two in each end of every apron and one in each end of every stretcher and end rail, {fmt_in(INTO_RAIL)} deep; "
+           f"the matching ones in the legs only {fmt_in(INTO_LEG)} deep, so the two mortises at each corner don't meet "
+           "inside the leg. Register the joiner off the outside faces so everything comes out flush.",
+           focus=["Leg/front left", "Long apron/front", "End apron/left", "Stretcher/front", "End rail/left"], zoom="mortise")
+    d.step("**Build the two end frames.** For each end, glue the tenons in and clamp an end apron (flush with the leg tops) and an "
            f"end rail (bottom at {fmt_in(stretcher_z)}) between two legs. Use a spacer block to set the rail height.",
-           add=["Leg", "End apron", "End rail"], hardware=[("Pocket screws", 2 * (2 * 2 + 2)), ("Wood glue", 1)])
+           add=["Leg", "End apron", "End rail"], hardware=[("Loose tenons", 2 * (2 * 2 + 2)), ("Wood glue", 1)])
     d.step("**Join the end frames** with the long aprons and stretchers, flat on the floor. Check square across the "
            "diagonals and check the legs stand on a flat floor without rocking before the glue sets.",
            add=["Long apron", "Stretcher"], explode=(0, -8, 0),
-           hardware=[("Pocket screws", 2 * (2 * 2 + 2)), ("Wood glue", 1)])
+           hardware=[("Loose tenons", 2 * (2 * 2 + 2)), ("Wood glue", 1)])
     d.step("**Cut the figure-8 recesses** in the top edges of the aprons with the Forstner bit so the fasteners sit flush.",
            focus=["Long apron", "End apron"], hardware=[("Figure-8 fasteners", n_fig8)], zoom="recess")
     d.step(f"**Attach the top** upside down on a blanket: centre the frame, {fmt_in(end_overhang)} in from each end, and "

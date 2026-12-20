@@ -352,6 +352,11 @@ class Design:
         from . import joinery
         joinery.dowels(self, a, b, n, d, length)
 
+    def tenons(self, a: str, b: str, n: int = 1, thick: float = 0.25, width: float = 1.0,
+               into_b: float = 0.5, into_a: float = 1.0):
+        from . import joinery
+        joinery.tenons(self, a, b, n, thick, width, into_b, into_a)
+
     def pocket_screws(self, a: str, b: str, n: int = 2, face: str = "inside", screw: float = 1.25):
         from . import joinery
         joinery.pocket_screws(self, a, b, n, face, screw)

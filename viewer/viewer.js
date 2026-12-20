@@ -285,6 +285,23 @@ function joineryMeshes(model) {
     const a = new THREE.Vector3(...j.a), b = new THREE.Vector3(...j.b);
     const len = a.distanceTo(b);
     let geo, mat;
+    if (j.kind === 'tenon') {
+      // A flat, round-edged key: width along wdir, thickness across, length from a to b.
+      const shape = new THREE.Shape();
+      const hw = j.w / 2, r = j.d / 2;
+      shape.absarc(0, hw - r, r, 0, Math.PI, false);
+      shape.absarc(0, -hw + r, r, Math.PI, Math.PI * 2, false);
+      geo = new THREE.ExtrudeGeometry(shape, { depth: len, bevelEnabled: false });
+      geo.translate(0, 0, -len / 2);
+      mat = new THREE.MeshStandardMaterial({ color: 0xe9cf9c, roughness: 0.8 });
+      const m = new THREE.Mesh(geo, mat);
+      m.position.copy(a.clone().add(b).multiplyScalar(0.5));
+      const z = b.clone().sub(a).normalize(), y = new THREE.Vector3(...j.wdir), x = y.clone().cross(z);
+      m.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, z));
+      m.userData = { group: j.group, fastener: true };
+      out.push(m);
+      continue;
+    }
     if (j.kind === 'fig8') {
       geo = new THREE.CylinderGeometry(j.d * 0.5, j.d * 0.5, 0.08, 20);
       mat = new THREE.MeshStandardMaterial({ color: 0x9a9a9a, metalness: 0.7, roughness: 0.4 });

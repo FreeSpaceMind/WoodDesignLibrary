@@ -10,11 +10,16 @@ Joinery, all from solid stock (no laminating):
 * The sleeve is four ripped 1x4s glued in a pinwheel around a hollow center.
 * The sleeve passes through a single plywood deck and stands on the steel plate.
   A collar of 1x3s around it, glued to the sleeve and screwed up through the deck, keeps it upright.
+* The base band corners are joined with one loose tenon each.
 """
 import math
 
 from woodplan import Design, Material, Part, fmt_in, stability
 from woodplan.finishes import STEEL_DENSITY, plywood_for, species as wood
+
+# Loose tenons at the base band corners: thickness, width, depth into the front/back band, depth into the end.
+# Match these to your joiner.
+TENON_T, TENON_W, INTO_BAND, INTO_END = 0.25, 1.5, 0.5, 1.0
 
 PARAMS = {
     "footprint": 11.0,        # base is footprint x footprint
@@ -183,14 +188,16 @@ def build(footprint, pivot_low, height_adjust, height_step, setting, boom_angle,
                     steel_plate=fmt_in(plate_t) if plate_t else "none", species=sp.name)
 
     # ------------------------------------------------------------- joinery
-    d.dowels("Base band end", "Base band", n=2)
+    d.tenons("Base band end", "Base band", n=1, thick=TENON_T, width=TENON_W, into_b=INTO_BAND, into_a=INTO_END)
+    n_tenons = sum(1 for j in d.joints if j["kind"] == "tenon")
     d.screws("Base deck", "Collar", n=2)
     d.screws("Base deck", "Collar end", n=2)
 
     # ------------------------------------------------------------- hardware
     d.add_hardware("#8 x 1-1/2\" wood screws", 8, "Up through the deck into the collar, two per piece")
     d.add_hardware("#8 x 1\" flat-head screws", 4, "Steel plate to the underside of the deck")
-    d.add_hardware("1/4\" x 1-1/4\" fluted dowels", 8, "Base band corners, two per corner")
+    d.add_hardware(f"Loose tenons, {fmt_in(TENON_T)} x {fmt_in(TENON_W)} x {fmt_in(INTO_BAND + INTO_END)}", n_tenons,
+                   "Base band corners, one per corner")
     d.add_hardware("Wood glue (PVA) and 5-minute epoxy", 1, "Epoxy for the sleeve in the deck")
     d.add_hardware("Paste wax", 1, "Inside the sleeve and on the post, so it slides")
     d.add_hardware("LED A19 bulb, 9 W or less", 1)
@@ -208,7 +215,7 @@ def build(footprint, pivot_low, height_adjust, height_step, setting, boom_angle,
     d.add_tool("Drill and 3/8\" bit", "Cord hole through the boom")
     d.add_tool("Jigsaw and 1/2\" bit", "The sleeve cutout in the deck")
     d.add_tool("Circular saw and straightedge, or table saw", "Cutting the plywood deck")
-    d.add_tool("Doweling jig and 1/4\" bit with depth stop", "Base band corners")
+    d.add_tool("Loose-tenon joiner (Kreg, Festool Domino or similar) with a 1/4\" cutter", "Base band corners")
     d.add_tool("Bar clamps (4, 18\"+) and spring clamps (8)", "Base band and sleeve glue-ups")
     d.add_tool("Drill/driver", "Screws")
     d.add_tool("Random orbit sander", "Sanding")
@@ -230,9 +237,11 @@ def build(footprint, pivot_low, height_adjust, height_step, setting, boom_angle,
            "before the glue fully cures; it should slide without binding. Drill the pin hole through the two drilled "
            "walls.", focus=walls, as_built=True, hardware=[("Wood glue", 1), ("Paste wax", 1)])
     d.step("**Build the base.** Cut the deck from plywood and cut the sleeve opening. Wrap the deck in the hardwood "
-           "band, flush at the top, gluing the band to the plywood edges and doweling the corners. The band hangs below "
-           "the deck to hide the plate.", add=["Base band", "Base band end", "Base deck"],
-           hardware=[("Fluted dowels", 8), ("Wood glue", 1)])
+           "band, flush at the top, gluing the band to the plywood edges. Cut a mortise in each end of the two end pieces and a matching "
+           f"one in the inside face of the front and back pieces ({fmt_in(INTO_BAND)} deep, so it can't break through), "
+           "and glue a tenon into each corner. The band hangs below the deck to hide the plate.",
+           add=["Base band", "Base band end", "Base deck"], zoom="mortise",
+           hardware=[("Loose tenons", n_tenons), ("Wood glue", 1)])
     d.step("**Set the sleeve.** Push the sleeve down through the deck until it is flush with the underside. Epoxy it "
            "in, square to the deck (check two directions). Glue the collar pieces around it on the deck, then drive two "
            "screws up through the deck into each collar piece.", add=walls + ["Collar", "Collar end"],

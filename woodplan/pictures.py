@@ -367,7 +367,9 @@ def _zoom_inset(design, shown, cam, tf, scale, letters, view, w, h, kind_pref=Tr
 
 
 def _bench_pose(p: Part, prefer=None) -> Part:
-    """Turn a part to lie flat on the bench, with its pocket holes or recesses (else drilled holes) facing up."""
+    """Turn a part to lie flat on the bench, with its pocket holes or recesses (else drilled holes) facing up.
+
+    `prefer` names the mark kind to face up; False means none, so the part just lies flat."""
     import dataclasses
     from . import joinery
     best, best_score = p, None
@@ -378,7 +380,7 @@ def _bench_pose(p: Part, prefer=None) -> Part:
         up = [kind for kind, _, n, _, _ in joinery.marks_world(q) if n[2] < -0.9]
         lx = q.bounds(0)
         along_x = lx[1] - lx[0] > p.size[p.length_axis] - 1e-3
-        face = (prefer,) if isinstance(prefer, str) else ("pocket", "recess")
+        face = (prefer,) if isinstance(prefer, str) else () if prefer is False else ("pocket", "recess", "mortise")
         score = (4 * any(kd in face for kd in up) + 2 * flat + any(kd == "bore" for kd in up), along_x, -k)
         if best_score is None or score > best_score:
             best, best_score = q, score
@@ -424,7 +426,7 @@ def step_picture(design: Design, st: Step, old: list, add: list, focus: list, le
         return None
     if focus:
         letters = dict(letters)   # laid_out adds the copies' letters; keep them out of the caller's map
-        shown = focus if st.as_built else laid_out(focus, letters, st.zoom)
+        shown = focus if st.as_built else laid_out(focus, letters, st.zoom if st.marks else False)
         zoom = True if st.zoom is None else st.zoom
         return picture(design, [], shown, letters, view=st.view, zoom=zoom, marks=st.marks)
     if add:

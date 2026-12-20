@@ -162,11 +162,66 @@ def dowel_fit(design) -> list[dict]:
     return out
 
 
+def _mortise_box(m):
+    """A mortise as an axis-aligned box (lo, hi) in the part's own coordinates."""
+    k = next(i for i in range(3) if abs(m["n"][i]) > 0.5)
+    w = next(i for i in range(3) if abs(m["along"][i]) > 0.5)
+    lo, hi = list(m["at"]), list(m["at"])
+    for i in range(3):
+        if i == k:
+            end = m["at"][i] + m["n"][i] * m["depth"]
+            lo[i], hi[i] = min(m["at"][i], end), max(m["at"][i], end)
+        else:
+            half = m["length"] / 2 if i == w else m["d"] / 2
+            lo[i], hi[i] = m["at"][i] - half, m["at"][i] + half
+    return lo, hi, k
+
+
+def tenon_fit(design) -> list[dict]:
+    n = sum(1 for j in design.joints if j["kind"] == "tenon")
+    if not n:
+        return []
+    out, thin, through, clash = [], {}, {}, set()
+    for p in design.parts:
+        boxes = []
+        for m in p.joinery:
+            if m["kind"] != "mortise":
+                continue
+            lo, hi, k = _mortise_box(m)
+            wall = min(min(lo[i], p.size[i] - hi[i]) for i in range(3) if i != k)
+            if wall < EDGE_WALL - 1e-6:
+                thin.setdefault(p.name, wall)
+            left = p.size[k] - hi[k] if m["n"][k] > 0 else lo[k]     # wood beyond the bottom of the mortise
+            if left < EDGE_WALL - 1e-6:
+                through.setdefault(p.name, p.size[k])
+            boxes.append((lo, hi))
+        for i in range(len(boxes)):
+            for j in range(i):
+                (a0, a1), (b0, b1) = boxes[i], boxes[j]
+                if all(min(a1[x], b1[x]) - max(a0[x], b0[x]) > -1e-6 for x in range(3)):
+                    clash.add(p.name)
+    for name, wall in thin.items():
+        out.append(dict(level="warn", title=f"Tenons: {name}",
+                        text=f"Only {fmt_in(max(wall, 0), 32)} of wood beside a mortise. Use a thinner or narrower tenon."))
+    for name, size in through.items():
+        out.append(dict(level="warn", title=f"Tenons: {name}",
+                        text=f"A mortise leaves less than {fmt_in(EDGE_WALL)} at the bottom in this {fmt_in(size)} part. "
+                             "Cut it shallower."))
+    for name in sorted(clash):
+        out.append(dict(level="warn", title=f"Tenons: {name}",
+                        text="Two mortises run into each other inside this part. Make them shallower or move one."))
+    if not out:
+        out.append(dict(level="ok", title="Tenons",
+                        text=f"All {n} loose tenons have at least {fmt_in(EDGE_WALL)} of wood around their mortises, "
+                             "no mortise breaks through, and none run into each other."))
+    return out
+
+
 def hardware_counts(design) -> list[dict]:
     """The joinery placed in the model against the hardware list, so the two can't drift apart."""
     out = []
     for kind, words, label in (("dowel", ("dowel",), "dowels"), ("pocket", ("pocket",), "pocket screws"),
-                               ("fig8", ("figure-8",), "figure-8 fasteners")):
+                               ("fig8", ("figure-8",), "figure-8 fasteners"), ("tenon", ("tenon",), "loose tenons")):
         placed = sum(1 for j in design.joints
                      if (j["kind"] == kind) or (kind == "pocket" and j.get("via") == "pocket"))
         listed = sum(h.qty for h in design.hardware if any(w in h.description.lower() for w in words))
@@ -179,7 +234,7 @@ def hardware_counts(design) -> list[dict]:
 
 
 def run(design, items) -> list[dict]:
-    return sag(design, items) + dowel_fit(design) + stock(design, items) + hardware_counts(design)
+    return sag(design, items) + dowel_fit(design) + tenon_fit(design) + stock(design, items) + hardware_counts(design)
 
 
 def report_md(found: list[dict]) -> str:

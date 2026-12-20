@@ -101,6 +101,27 @@ def dowels(design, a_ref, b_ref, n=2, d=0.25, length=1.25, group=None):
                                       b=tuple(c[i] + s * db * (i == k) for i in range(3))))
 
 
+def tenons(design, a_ref, b_ref, n=1, thick=0.25, width=1.0, into_b=0.5, into_a=1.0, group=None):
+    """Loose tenons: a round-ended mortise in each part, `into_a` deep in the `a` part (usually its end)
+    and `into_b` deep in the `b` part (usually a face). The tenon's width runs along the longer side
+    of the joint, its thickness across the shorter."""
+    for a, b, (k, s, plane, rect) in _pairs(design, a_ref, b_ref):
+        (i0, lo0, hi0), (i1, lo1, hi1) = rect
+        if abs((hi0 - lo0) - (hi1 - lo1)) < 1e-3:
+            along = 2 if 2 in (i0, i1) else i0      # square joint: stand the tenon upright
+        else:
+            along = i0 if hi0 - lo0 > hi1 - lo1 else i1
+        for p in _spots(rect, n, along):
+            p[k] = plane
+            c = tuple(p)
+            kw = dict(along=_unit(along), length=width)
+            _mark(a, "mortise", c, _unit(k, -s), thick, into_a, **kw)
+            _mark(b, "mortise", c, _unit(k, s), thick, into_b, **kw)
+            design.joints.append(dict(kind="tenon", d=thick, w=width, group=group or a.group, wdir=_unit(along),
+                                      a=tuple(c[i] - s * into_a * (i == k) for i in range(3)),
+                                      b=tuple(c[i] + s * into_b * (i == k) for i in range(3))))
+
+
 def _face_axis(design, a, k, face):
     """The axis and sign of the face of `a` the pockets are drilled in."""
     named = {"down": (2, -1), "up": (2, 1), "front": (1, -1), "back": (1, 1), "left": (0, -1), "right": (0, 1)}
@@ -195,7 +216,7 @@ def outline(kind, c, n, along, m, k=14):
     e1, e2 = basis(n, along)
     r = m["d"] / 2
     pts = []
-    if kind == "pocket":
+    if kind in ("pocket", "mortise"):
         half = m["length"] / 2 - r
         for end, a0 in ((half, -90), (-half, 90)):
             for j in range(k // 2 + 1):
