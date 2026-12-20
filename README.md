@@ -124,7 +124,11 @@ to `--stain` at build time.
   touching parts move apart along the contact; parts joined by tenons, dowels, screws or glue stay
   lined up across it; overlapping parts (laps, dados) come apart along the axis that frees them
   soonest. It works from world-aligned bounds, so pieces that nest (a post in a sleeve) or are
-  rotated (the boom) don't come apart the way you would assemble them.
+  rotated (a boom) need help: `design.explode_hint("Post", ["Sleeve wall", ...], "up")` says how a
+  part comes off others (`up`, `down`, `left`, `right`, `front`, `back`; `gaps=` for how far, 0 to
+  move together) and keeps them lined up across that direction; `direction=None` unlinks two parts
+  so neither drags the other (a pin that comes out of one part but passes through another). The
+  boom lamp shows all three. The camera pans to keep the exploded piece in view.
 - Half-laps and housings are `notch` features: overlap the two parts in the model and notch one or
   both (see the shelf lamp's crossbar and the record stand).
 - `design.load("Shelf", 20, "books")` declares what a shelf carries (lb per running foot) for the

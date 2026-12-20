@@ -58,6 +58,7 @@ let selected = null;
 let joineryMode = false;
 let explodeT = 0;
 let gaps = [0, 0, 0];
+let viewCenter = null;   // centre of the parts as last framed; the camera follows it as they explode
 
 // ------------------------------------------------------------------ textures
 // Procedural, so the page stays a single offline file. Textures are near-white grain patterns;
@@ -357,6 +358,16 @@ function applyExplode() {
     const o = partOffset(u.ia).add(partOffset(u.ib ?? u.ia)).multiplyScalar(0.5);
     if (u.mark) m.position.copy(o); else m.position.copy(u.base).add(o);
   }
+  // Pan with the piece so a tall exploded view stays framed (zoom is left alone).
+  const box = new THREE.Box3();
+  for (const m of meshes) { m.updateMatrixWorld(true); box.expandByObject(m); }
+  const c = box.getCenter(new THREE.Vector3());
+  if (viewCenter) {
+    const d = c.clone().sub(viewCenter);
+    camera.position.add(d);
+    controls.target.add(d);
+  }
+  viewCenter = c;
 }
 function setExplode(t) {
   explodeT = t;
@@ -388,13 +399,15 @@ function load(model) {
   joinMeshes = joineryMeshes(model);
   for (const m of joinMeshes) scene.add(m);
   gaps = model.gaps || [0, 0, 0];
-  applyExplode();
-  applyJoineryMode();
   const center = bounds.getCenter(new THREE.Vector3());
+  viewCenter = null;
   const size = bounds.getSize(new THREE.Vector3());
   controls.target.copy(center);
   const dist = Math.max(size.x, size.y, size.z) * 2.2;
   camera.position.set(center.x + dist * 0.6, center.y - dist * 0.8, center.z + dist * 0.25);
+  viewCenter = center.clone();
+  applyExplode();
+  applyJoineryMode();
   setStain(stain);
   resize();
 }

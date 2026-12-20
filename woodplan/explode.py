@@ -7,6 +7,9 @@ lift off. Parts that overlap (laps, dados, notches, a crossbar in its notches) a
 along the axis that frees them soonest, upward on a tie. Each axis is solved by weighted least
 squares, so a piece whose parts can't all separate cleanly gets a reasonable compromise.
 
+A design can override any pair with `design.explode_hint(part, off, direction)` where this
+guesswork goes wrong (a post in a sleeve, a pin through a hole).
+
 Offsets are in units of one gap; the viewer multiplies each axis by `gaps(design)` and the
 slider position. Boxes are world-aligned bounds, so rotated parts are treated by their bounds.
 """
@@ -15,6 +18,7 @@ from __future__ import annotations
 EPS = 1e-3
 TIE = {"tenon": 3.0, "dowel": 3.0, "screw": 1.0, "glue": 3.0}   # how strongly a joint keeps its parts lined up
 LOCK = 1.0       # overlapping parts stay lined up on axes where one sits inside the other (a shelf in its dados)
+HINT = 3.0       # how strongly a hinted part stays lined up with what it comes off
 LOOSE = 0.3      # weight of the gap between touching parts that no joint ties together
 REG = 1e-3       # pulls parts with no neighbours to stay put
 
@@ -76,6 +80,14 @@ def offsets(design) -> list[list[float]]:
     boxes = _boxes(design)
     rel = relations(boxes)
     n = len(boxes)
+    # Hints replace whatever was worked out between those parts.
+    hinted = {}
+    for parts, off, k, s in getattr(design, "explode_hints", []):
+        for a in parts:
+            for b in off:
+                if a != b:
+                    hinted[(min(a, b), max(a, b))] = (b, a, k, s) if k is not None else None
+    rel = [r for r in rel if (r[0], r[1]) not in hinted] + [h for h in hinted.values() if h]
     tie, glued = {}, {}
     for j in design.joints:
         if j["kind"] == "glue":
@@ -94,6 +106,12 @@ def offsets(design) -> list[list[float]]:
         a = [[REG if r == c else 0.0 for c in range(n)] for r in range(n)]
         b = [0.0] * n
         for i, j, k, sign in rel:
+            key = (min(i, j), max(i, j))
+            if key in hinted:
+                w, t = (1.0, float(sign)) if k == axis else (HINT, 0.0)
+                a[i][i] += w; a[j][j] += w; a[i][j] -= w; a[j][i] -= w
+                b[j] += w * t; b[i] -= w * t
+                continue
             t_w = tie.get((i, j), 0.0)
             if k == axis and glued.get((i, j)):
                 w, t = t_w, 0.0                      # glued parts come apart as one piece

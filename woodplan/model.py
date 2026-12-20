@@ -315,6 +315,7 @@ class Design:
     stain: str | None = None      # set by the CLI / output stage
     joints: list = field(default_factory=list)     # fasteners for the 3D view, from dowels(), pocket_screws() ...
     loads: list = field(default_factory=list)      # (part ref, lb per running foot, what) for the sag check
+    explode_hints: list = field(default_factory=list)  # (part indices, off-part indices, axis, sign*gaps), see explode_hint()
 
     def add_material(self, m: Material) -> Material:
         self.materials[m.key] = m
@@ -364,6 +365,23 @@ class Design:
     def screws(self, a: str, b: str, n: int = 2, length: float = 1.5):
         from . import joinery
         joinery.screws(self, a, b, n, length)
+
+    def explode_hint(self, part, off, direction: str = "up", gaps: float = 1.0):
+        """Say how `part` comes off `off` in the exploded 3D view, where working it out from how the
+        parts touch goes wrong (a post in a sleeve, a pin through a hole, a tilted boom in a slot).
+        Either may be a list of refs. `direction` is up, down, left, right, front or back; `gaps` how
+        far, in gaps. The parts stay lined up across that direction. direction=None unlinks them, so
+        neither drags the other (a pin that comes out of one part but also passes through another)."""
+        dirs = {"up": (2, 1), "down": (2, -1), "right": (0, 1), "left": (0, -1), "back": (1, 1), "front": (1, -1)}
+        idx = lambda refs: [next(i for i, q in enumerate(self.parts) if q is p)
+                            for r in ([refs] if isinstance(refs, str) else refs) for p in self.find(r)]
+        if direction is None:
+            self.explode_hints.append((idx(part), idx(off), None, 0.0))
+            return
+        if direction not in dirs:
+            raise ValueError(f"direction must be one of {', '.join(dirs)} or None")
+        axis, sign = dirs[direction]
+        self.explode_hints.append((idx(part), idx(off), axis, sign * gaps))
 
     def glue(self, a: str, b: str):
         from . import joinery

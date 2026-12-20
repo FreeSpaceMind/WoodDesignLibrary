@@ -190,14 +190,24 @@ def build(footprint, pivot_low, height_adjust, height_step, setting, boom_angle,
     # ------------------------------------------------------------- joinery
     d.tenons("Base band end", "Base band", n=1, thick=TENON_T, width=TENON_W, into_b=INTO_BAND, into_a=INTO_END)
     n_tenons = sum(1 for j in d.joints if j["kind"] == "tenon")
-    for band in ("Base band", "Base band end"):
-        d.glue(band, "Base deck")
     d.glue("Sleeve wall", "Sleeve wall, drilled")
     for c in ("Collar", "Collar end"):
         for w in ("Sleeve wall", "Sleeve wall, drilled"):
             d.glue(c, w)
     d.glue("Collar end", "Collar")
     d.screws("Base deck", "Collar", n=2)
+
+    # ------------------------------------------------------ exploded view
+    walls = ["Sleeve wall", "Sleeve wall, drilled"]
+    d.explode_hint("Base deck", "Base band end", "up", gaps=0)  # the deck stays in the band; front and back come off
+    d.explode_hint("Post", walls, "up")                       # lifts out of the sleeve
+    d.explode_hint("Boom", "Post", "up")                      # out of the slot
+    d.explode_hint("Boom pin", "Boom", "front")               # pins pull out sideways...
+    d.explode_hint("Boom pin", "Post", None)                  # ...without holding the post to the boom
+    d.explode_hint("Height pin", "Post", "front")
+    d.explode_hint("Height pin", walls, None)
+    d.explode_hint("Pendant cord", "Boom", "down", gaps=0)    # the cord and shade hang from the boom
+    d.explode_hint("Shade", "Pendant cord", "down", gaps=0)
     d.screws("Base deck", "Collar end", n=2)
 
     # ------------------------------------------------------------- hardware
