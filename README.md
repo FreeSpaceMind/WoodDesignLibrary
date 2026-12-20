@@ -133,6 +133,15 @@ to `--stain` at build time.
   boom lamp shows all three. The camera pans to keep the exploded piece in view.
 - Half-laps and housings are `notch` features: overlap the two parts in the model and notch one or
   both (see the shelf lamp's crossbar and the record stand).
+- **Joint layout** (`woodplan/layout.py`) turns every mark the joinery placed into dimensions: for
+  each part letter, which face, what (mortise, dowel or screw hole, pocket hole, recess), the centre
+  line (the joiner or jig fence setting, e.g. "5/8\" from the outside face") and the centres along
+  it from a named end or edge, and the depth. Faces are named from the middle of the footprint
+  (inside/outside, top/bottom, left/right on the centre line); heights are from the bottom on
+  uprights and on parts standing on the floor, otherwise from the top. It is a table above the
+  steps and in plan.md, and each step that cuts joints lists its rows: a step with
+  `zoom="mortise"` (or another kind) gets every mark of that kind, a marking-out step gets the
+  marks on the parts it shows.
 - `design.load("Shelf", 20, "books")` declares what a shelf carries (lb per running foot) for the
   sag check.
 - `design.add_tool(tool, use)` lists the tools needed; `design.load_points` names points
@@ -161,7 +170,7 @@ Each build checks:
 
 - Angled parts and profiled boards are drawn correctly; miter and bevel angles go in part notes, not their own cut-list column.
 - Profiles must be convex (no inside notches) to draw accurately.
-- Joinery shows hole positions and fasteners but isn't on the dimensioned part drawings yet.
+- Joint positions are in the joint layout tables, not dimensioned on the part drawings yet.
 - Sheet layouts use rip strips, which is how you'd cut them by hand; a panel optimizer can do better on mixed sizes.
 - Wood textures are procedural approximations, not photographs.
 - Stain colours are approximations; test on offcuts.

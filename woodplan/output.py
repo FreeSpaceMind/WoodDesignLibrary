@@ -13,7 +13,7 @@ import re
 from html import escape
 from pathlib import Path
 
-from . import bom, checks, cutting, drawings, explode, finishes, joinery, pictures, stability
+from . import bom, checks, cutting, drawings, explode, finishes, joinery, layout, pictures, stability
 from .model import Design, Hardware, Step, fmt_in, stadium
 
 ASSETS = Path(__file__).parent / "assets"
@@ -31,6 +31,7 @@ class Plan:
         self.supplies = [Hardware(*s) for s in supplies]
         self.stab = stability.analyze(design)
         self.checks = checks.run(design, self.items)
+        self.layout = layout.layout(design, self.items)
         n_parts = drawings.parts_sheet_count(self.items)
         total = 1 + n_parts
         self.sheets = {"sheet1-assembly.svg": drawings.assembly_sheet(design, total, details)}
@@ -57,8 +58,14 @@ def plan_md(p: Plan) -> str:
             "### Hardware and supplies", "", bom.hardware_md(d, p.supplies), ""]
     if d.tools:
         out += ["### Tools", "", "| Tool | Used for |", "|---|---|"] + [f"| {t} | {u} |" for t, u in d.tools] + [""]
+    if p.layout:
+        out += ["## Joint layout", "", layout.md(p.layout), ""]
     if d.steps:
-        out += ["## Build steps", ""] + [f"{i}. {s}" for i, s in enumerate(d.steps, 1)] + [""]
+        out += ["## Build steps", ""]
+        for i, (s, (old, add, focus)) in enumerate(zip(d.steps, pictures.step_parts(d, d.steps)), 1):
+            out.append(f"{i}. {s}")
+            out += [f"   - {ln}" for ln in layout.step_lines(_step_layout(p, s, add, focus))]
+        out.append("")
     out += ["## Finish", ""] + [f"- {n}" for n in p.finish_notes] + [""]
     out += ["## Weight and stability", "", stability.report_md(p.stab), ""]
     if p.checks:
@@ -66,6 +73,19 @@ def plan_md(p: Plan) -> str:
     if d.notes:
         out += ["## Notes", ""] + [f"- {n}" for n in d.notes] + [""]
     return "\n".join(out)
+
+
+def _step_layout(p: Plan, st, add, focus) -> list:
+    """The joint layout rows a step needs: every mark of its close-up kind, or for a marking-out step
+    (parts shown on the bench) every mark on those parts."""
+    if not isinstance(st, Step) or not st.marks:
+        return []
+    if isinstance(st.zoom, str):
+        return layout.select(p.layout, kinds=st.zoom)
+    if focus and not add and not st.as_built:
+        letters = {c.letter for c in p.items for inst in c.instances for f in focus if inst is f}
+        return layout.select(p.layout, letters=letters)
+    return []
 
 
 # ------------------------------------------------------------------ HTML
@@ -140,6 +160,14 @@ def _instructions_html(p: Plan) -> str:
                     + "".join(f"<li><b>{escape(t)}</b>" + (f" — {_inline(u)}" if u else "") + "</li>" for t, u in d.tools)
                     + "</ul></details>")
 
+    if p.layout:
+        rows = []
+        for g in p.layout:
+            for k, r in enumerate(g["rows"]):
+                rows.append([f"<b>{escape(layout.title(g))}</b>" if k == 0 else ""] + [escape(x) for x in layout.describe(r)])
+        html += ["<h2>Joint layout</h2>", f"<p class=muted>{escape(layout.MARK_TIP)}</p>",
+                 "<div class=lay-table>", _table(["Part", "Where", "What", "Centre line", "Centres along it", "Depth"], rows),
+                 "</div>"]
     html.append("<h2>Steps</h2><div class=stepgrid>")
     for i, (st, (old, add, focus)) in enumerate(zip(d.steps, pictures.step_parts(d, d.steps)), 1):
         pic = pictures.step_picture(d, st, old, add, focus, letters) if isinstance(st, Step) else None
@@ -155,9 +183,12 @@ def _instructions_html(p: Plan) -> str:
             chips.append(f"<span class=chip>{'<b class=letter>' + key + '</b>' if len(key) <= 2 else escape(key)} ×{n}</span>")
         for desc, n in (st.hardware if isinstance(st, Step) else []):
             chips.append(f"<span class=chip>{pictures.hardware_icon(desc)}×{n} <span class=muted>{escape(desc)}</span></span>")
+        lay = layout.step_lines(_step_layout(p, st, add, focus))
         html.append(f"<div class=step><div class=num>{i}</div>" + (f"<div class=pic>{pic}</div>" if pic else "")
                     + (f"<div class=chips>{''.join(chips)}</div>" if chips else "")
-                    + f"<p>{_inline(str(st))}</p></div>")
+                    + f"<p>{_inline(str(st))}</p>"
+                    + (f"<ul class=lay>{''.join(f'<li>{_inline(x)}</li>' for x in lay)}</ul>" if lay else "")
+                    + "</div>")
     html.append("</div>")
     html += ["<h2>Finish</h2><ul>"] + [f"<li>{_inline(n)}</li>" for n in p.finish_notes] + ["</ul>"]
     stab_lines = [ln[2:] for ln in stability.report_md(p.stab).splitlines() if ln.startswith("- ")]
@@ -307,6 +338,9 @@ PAGE_CSS = """
   .step { border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px 12px; position: relative; break-inside: avoid; }
   .step .num { font-size: 34px; font-weight: 800; line-height: 1; }
   .step .pic svg { width: 100%; height: auto; display: block; }
+  .step ul.lay { margin: 6px 0 0; padding-left: 18px; font-size: 12.5px; color: #4b4339; }
+  .step ul.lay li { margin: 2px 0; }
+  .lay-table { overflow-x: auto; } .lay-table td { font-size: 13px; }
   .step .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 6px; }
   .step p { margin: 4px 0 0; font-size: 14px; line-height: 1.45; }
   @media (max-width: 700px) { .stepgrid { grid-template-columns: 1fr; } }
