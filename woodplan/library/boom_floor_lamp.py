@@ -5,8 +5,9 @@ sits toward the back of the base and a steel plate is hidden underneath.
 
 Joinery, all from solid stock (no laminating):
 * The post is solid 8/4 stock. The boom drops into a slot sawn down from the top
-  (two saw cuts, then cut out the waste) and is held by a 3/8" pin. The slot bottom
-  is cut at the boom angle, so the boom rests on it.
+  (two saw cuts, then cut out the waste, square at the bottom) and pivots on a 3/8" pin.
+  It rests on a small loose wedge in the slot bottom; a set of wedges at different
+  angles (`wedges`) sets the boom angle: pull the pin, swap the wedge.
 * The sleeve is four ripped 1x4s glued in a pinwheel around a hollow center.
 * The sleeve passes through a single plywood deck and stands on the steel plate.
   A collar of 1x3s around it, glued to the sleeve and screwed up through the deck, keeps it upright.
@@ -27,7 +28,8 @@ PARAMS = {
     "height_adjust": 12.0,    # total height adjustment
     "height_step": 2.0,       # spacing of the adjustment holes
     "setting": 6.0,           # how far the post is raised in the model and drawings
-    "boom_angle": 8.0,        # degrees above horizontal
+    "boom_angle": 8.0,        # degrees above horizontal, as built and shown: one of the wedges
+    "wedges": (0, 4, 8, 12),  # the wedge set, degrees
     "reach": 28.0,            # post center to where the shade hangs, measured horizontally
     "tail": 8.0,              # boom behind the post center, measured along the boom
     "shade_d": 14.0,
@@ -52,9 +54,10 @@ W3, W4 = 2.5, 3.5    # actual widths of 1x3 and 1x4
 CLEAR = 1 / 16       # total sliding clearance of the post in the sleeve
 PIN_D = 3 / 8
 PIN_HOLE = "25/64\" thru for 3/8\" pin"
+MIN_WEDGE = 0.25    # thin end of the steepest wedge
 
 
-def build(footprint, pivot_low, height_adjust, height_step, setting, boom_angle, reach, tail,
+def build(footprint, pivot_low, height_adjust, height_step, setting, boom_angle, wedges, reach, tail,
           shade_d, shade_h, shade_drop, sleeve_h, post, plate_t, species):
     args = dict(locals())
     F = footprint
@@ -64,6 +67,10 @@ def build(footprint, pivot_low, height_adjust, height_step, setting, boom_angle,
         raise ValueError(f"setting must be a multiple of {height_step:g} between 0 and {height_adjust:g}")
     if sleeve_h - 2 - height_adjust < 8:
         raise ValueError("sleeve too short: keep at least 8\" of post inside it at the highest setting")
+    if boom_angle not in wedges:
+        raise ValueError(f"boom_angle must be one of the wedges {wedges}")
+    if not 0 <= min(wedges) <= max(wedges) <= 20:
+        raise ValueError("wedges from 0 to 20 degrees")
     if post - T < 0.75:
         raise ValueError("post too thin: the slot would leave cheeks under 3/8\" thick")
 
@@ -140,10 +147,20 @@ def build(footprint, pivot_low, height_adjust, height_step, setting, boom_angle,
     a = math.radians(boom_angle)
     boom_h = W3
     half = boom_h / 2 / math.cos(a)                  # vertical half-height of the sloped boom
-    post_len = pivot_low + half + 0.5 - sleeve_z
+    # The boom pivots on its pin and rests on a wedge in the square slot bottom. Below the pin, its
+    # underside is at -h(x) - (post/2) tan x at the post's back face: the steepest wedge sets the slot bottom.
+    A = math.radians(max(wedges))
+    drop = lambda x: boom_h / 2 / math.cos(x) + post / 2 * math.tan(x)   # pin to the underside at the back face
+    above = half + post / 2 * math.tan(A) + 0.375    # pin to the post top: clears the boom at the steepest wedge
+    below = drop(A) + MIN_WEDGE                      # pin to the slot bottom
+    post_len = pivot_low + above - sleeve_z
     pz = sleeve_z + setting
     zp = pivot_low + setting                         # boom pin height as shown
-    slot_depth = 0.5 + 2 * half + post / 2 * math.tan(a)
+    slot_depth = above + below
+    wedge = {w: (below - drop(math.radians(w)), below - drop(math.radians(w)) + post * math.tan(math.radians(w)))
+             for w in sorted(wedges)}                # angle: (thin end, thick end), the thick end toward the shade
+    wedge_list = ", ".join(f"{w:g} deg: " + (f"{fmt_in(t0)} flat" if w == 0 else f"{fmt_in(t0)} to {fmt_in(t1)}")
+                           for w, (t0, t1) in wedge.items())
     n_holes = int(round(height_adjust / height_step)) + 1
     d.add(Part("Post", (px - post / 2, py - post / 2, pz), (post, post, post_len), "post", grain="z", group="post",
                thick="y",   # square: the slot's width and the pin holes run across y, like the boom and pins
@@ -152,7 +169,7 @@ def build(footprint, pivot_low, height_adjust, height_step, setting, boom_angle,
                     "count": n_holes, "d": 25 / 64, "label": "25/64\" thru"},
                    {"type": "hole", "at": (pivot_low - sleeve_z, post / 2), "d": 25 / 64, "label": PIN_HOLE + " (boom)"},
                    {"type": "end_slot", "width": T, "depth": slot_depth,
-                    "label": f"3/4\" slot, open at top, centred; bottom cut at {boom_angle:g} deg"},
+                    "label": "3/4\" slot, open at top, centred; square bottom"},
                ],
                notes="Dimensions from the bottom end. Holes are square to the faces the slot opens toward."))
 
@@ -166,6 +183,11 @@ def build(footprint, pivot_low, height_adjust, height_step, setting, boom_angle,
 
     d.add(Part("Boom pin", (px - PIN_D / 2, py - (post + 0.75) / 2, zp - PIN_D / 2), (PIN_D, post + 0.75, PIN_D),
                "dowel", shape="cylinder", grain="y", group="boom"))
+    t0, t1 = wedge[boom_angle]
+    d.add(Part("Boom wedge", (px - post / 2, py - T / 2, zp - below), (post, T, t1), "1x3", shape="prism",
+               profile=[(0, 0), (post, 0), (post, t1), (0, t0)], grain="x", thick="y", group="boom",
+               notes=f"The {boom_angle:g} deg wedge; make the set ({wedge_list}, thin end to thick end) "
+                     "from a 1x3 offcut, a snug push fit in the slot."))
     hz = sleeve_z + pin_u
     d.add(Part("Height pin", (px - PIN_D / 2, py - 2.25, hz - PIN_D / 2), (PIN_D, 4.5, PIN_D),
                "dowel", shape="cylinder", grain="y", group="post", notes="Round over and wax the ends."))
@@ -183,7 +205,8 @@ def build(footprint, pivot_low, height_adjust, height_step, setting, boom_angle,
                       (zp + half, "boom at post"), (tip_top, "boom tip")]
     d.load_points = [("shade", (hang[0], py, shade_top - shade_h))]
     d.params = dict(footprint=F, boom_pin=f"{fmt_in(pivot_low)} to {fmt_in(pivot_low + height_adjust)} (shown at {fmt_in(zp)})",
-                    boom_angle=f"{boom_angle:g} deg", reach=reach, tail=tail,
+                    boom_angle=f"{boom_angle:g} deg (wedges: " + ", ".join(f"{w:g}" for w in sorted(wedges)) + ")",
+                    reach=reach, tail=tail,
                     shade=f"{shade_d:g}\" x {shade_h:g}\" drum, {shade_drop:g}\" below boom",
                     post=f"{fmt_in(post)} square", sleeve_h=sleeve_h,
                     steel_plate=fmt_in(plate_t) if plate_t else "none", species=sp.name)
@@ -202,7 +225,9 @@ def build(footprint, pivot_low, height_adjust, height_step, setting, boom_angle,
     walls = ["Sleeve wall", "Sleeve wall, drilled"]
     d.explode_hint("Base deck", "Base band end", "up", gaps=0)  # the deck stays in the band; front and back come off
     d.explode_hint("Post", walls, "up")                       # lifts out of the sleeve
-    d.explode_hint("Boom", "Post", "up")                      # out of the slot
+    d.explode_hint("Boom wedge", "Post", "up")                # the wedge lifts out of the slot...
+    d.explode_hint("Boom", "Boom wedge", "up")                # ...and the boom off the wedge
+    d.explode_hint("Boom", "Post", None)
     d.explode_hint("Boom pin", "Boom", "front")               # pins pull out sideways...
     d.explode_hint("Boom pin", "Post", None)                  # ...without holding the post to the boom
     d.explode_hint("Height pin", "Post", "front")
@@ -224,7 +249,7 @@ def build(footprint, pivot_low, height_adjust, height_step, setting, boom_angle,
     d.add_hardware("Felt pads", 4, "On the bottom of the band")
 
     # ---------------------------------------------------------------- tools
-    d.add_tool("Tape measure, combination square, sliding bevel, pencil", "Layout; the bevel sets the slot angle")
+    d.add_tool("Tape measure, combination square, sliding bevel, pencil", "Layout; the bevel marks the wedge angles")
     d.add_tool("Digital calipers", "Checking stock sizes and the sleeve fit", optional=True)
     d.add_tool("Table saw", "Ripping the sleeve walls from 1x4 (and the post from 8/4, unless the yard does it)")
     d.add_tool("Miter saw with a stop block", "Crosscuts")
@@ -246,11 +271,17 @@ def build(footprint, pivot_low, height_adjust, height_step, setting, boom_angle,
            "thickness.", picture=False)
     d.step("**Make the post.** Rip it square from 8/4 stock if needed, then cut it to length.", focus=["Post"])
     d.phase("Joinery")
-    d.step(f"**Cut the boom slot.** Mark a 3/4\" slot centred on the top of the post, {fmt_in(slot_depth)} deep at its "
-           f"low side, with the bottom sloping up at {boom_angle:g} degrees toward the shade side. Saw down both sides, "
-           "then remove the waste with a coping saw or chisel. Pare until the boom slides in snugly.", focus=["Post"])
+    d.step(f"**Cut the boom slot.** Mark a 3/4\" slot centred on the top of the post, {fmt_in(slot_depth)} deep, "
+           "with a square bottom. Saw down both sides to the line, then remove the waste with a coping saw and pare "
+           "the bottom flat with a chisel. Pare the sides until the boom slides in snugly.", focus=["Post"])
+    d.step(f"**Make the wedges.** The boom pivots on its pin and rests on a small wedge in the slot bottom; the wedge "
+           f"sets the angle. Each is {fmt_in(post)} long, 3/4\" thick (the 1x3's thickness) and slopes from its thin "
+           f"end to its thick end: {wedge_list}. Lay each out on the face of a 1x3 offcut, near the end, saw it out with "
+           "a handsaw or bandsaw (the offcut is your handle; don't cut parts this small on the miter saw), sand to the "
+           "line, and write the angle on it. It should push into the slot snugly, thick end toward the shade.",
+           focus=["Boom wedge"])
     d.step(f"**Drill the post.** On a drill press, drill the {n_holes} height holes and the boom-pin hole, all through "
-           "the slot cheeks' direction. Clamp the boom in the slot at its angle and drill its pin hole through the "
+           "the slot cheeks' direction. Set the boom in the slot on a wedge, clamp it, and drill its pin hole through the "
            "post holes so they line up.", focus=["Post", "Boom"])
     d.phase("Assemble")
     d.step(f"**Build the sleeve.** Rip the walls from 1x4 and cut them to {fmt_in(sleeve_h)}. Wrap the post in one layer "
@@ -274,14 +305,16 @@ def build(footprint, pivot_low, height_adjust, height_step, setting, boom_angle,
         d.step("**Attach the steel plate** under the deck with 4 flat-head screws. The sleeve stands on it.",
                add=["Steel plate"], explode=(0, 0, -5), view="under", hardware=[("#8 x 1\" flat-head screws", 4)])
     d.step("**Hang the shade.** Feed the pendant cord through the strain relief in the boom tip, set the drop, and "
-           "clip the cord along the boom to the tail, where it drops to the outlet. Slide the post into the sleeve, drop "
-           "the boom in the slot, pin it, set the height, add the shade and bulb.",
-           add=["Post", "Boom", "Boom pin", "Height pin", "Pendant cord", "Shade"], explode=(0, 0, 14),
+           "clip the cord along the boom to the tail, where it drops to the outlet. Slide the post into the sleeve, push "
+           "the wedge into the slot, drop the boom in on it, pin it, set the height, add the shade and bulb.",
+           add=["Post", "Boom wedge", "Boom", "Boom pin", "Height pin", "Pendant cord", "Shade"], explode=(0, 0, 14),
            hardware=[("Strain-relief bushing", 1), ("Cord clips", 4), ("LED bulb", 1), ("Felt pads", 4)])
 
     st = stability.analyze(d)
     shade_pull = st.loads[0][1]
     d.notes = [
+        "To change the boom angle, take the shade's weight, pull the boom pin, swap the wedge and re-pin. A steeper "
+        "wedge lifts the shade (and shortens the reach a little); the boom pivots on the pin, so its hole still lines up.",
         f"The post sits toward the back of the base, so more of the base is under the shade. At {shade_pull:.1f} lb of "
         "pull on the shade to tip it, this is a lamp for a corner, not a walkway.",
     ]

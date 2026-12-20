@@ -267,6 +267,60 @@ function cutAway(geo, cuts) {
   return brush.geometry;
 }
 
+// Edges where the surface turns by more than `deg`. Like EdgesGeometry, but a cut-away mesh has
+// T-junctions (one side of an edge split where the other isn't), which EdgesGeometry draws as edges
+// across flat faces. Here an unshared edge is matched with the collinear edges facing it instead.
+function featureEdges(geo, deg) {
+  const pos = geo.attributes.position, cos = Math.cos(deg * Math.PI / 180);
+  const P = (i) => [pos.getX(i), pos.getY(i), pos.getZ(i)];
+  const key = (q) => q.map((x) => Math.round(x * 1e3)).join(',');
+  const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+  const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const unit = (a) => { const l = Math.hypot(...a) || 1; return a.map((x) => x / l); };
+  const edges = new Map();
+  for (let t = 0; t < pos.count; t += 3) {
+    const v = [P(t), P(t + 1), P(t + 2)];
+    const n = unit(cross(sub(v[1], v[0]), sub(v[2], v[0])));
+    if (!n.some((x) => x)) continue;                       // degenerate sliver
+    for (let k = 0; k < 3; k++) {
+      const a = v[k], b = v[(k + 1) % 3], ka = key(a), kb = key(b);
+      if (ka === kb) continue;
+      const id = ka < kb ? ka + '|' + kb : kb + '|' + ka;
+      if (!edges.has(id)) edges.set(id, { a, b, ns: [] });
+      edges.get(id).ns.push(n);
+    }
+  }
+  const out = [], loose = [];
+  for (const e of edges.values()) {
+    if (e.ns.length === 2) { if (dot(e.ns[0], e.ns[1]) < cos) out.push(...e.a, ...e.b); }
+    else loose.push(e);
+  }
+  // Unshared edges: group by the line they lie on, then each one is a crease only if an overlapping
+  // edge on that line belongs to a face at an angle to its own.
+  const lines = new Map();
+  for (const e of loose) {
+    const d = unit(sub(e.b, e.a));
+    const s = d.find((x) => Math.abs(x) > 1e-6) < 0 ? -1 : 1;
+    const dd = d.map((x) => x * s + 0);
+    const foot = sub(e.a, dd.map((x) => x * dot(e.a, dd)));
+    const k = key(dd.map((x) => x * 10)) + '@' + key(foot);
+    e.t = [dot(e.a, dd), dot(e.b, dd)].sort((x, y) => x - y);
+    if (!lines.has(k)) lines.set(k, []);
+    lines.get(k).push(e);
+  }
+  for (const group of lines.values()) {
+    for (const e of group) {
+      const n = e.ns[0];
+      const flat = group.some((f) => f !== e && f.t[0] < e.t[1] - 1e-4 && e.t[0] < f.t[1] - 1e-4 && dot(f.ns[0], n) >= cos);
+      if (!flat) out.push(...e.a, ...e.b);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(out, 3));
+  return g;
+}
+
 function makeMesh(p, idx) {
   let geo;
   if (p.shape === 'prism') {
@@ -307,7 +361,8 @@ function makeMesh(p, idx) {
   mesh.userData = p;
   if (p.shape !== 'cylinder') {
     // A higher threshold keeps the facets of arcs from drawing as edges.
-    mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo, p.shape === 'prism' ? 15 : 1),
+    mesh.add(new THREE.LineSegments(p.cuts && p.cuts.length ? featureEdges(geo, 30)
+      : new THREE.EdgesGeometry(geo, p.shape === 'prism' ? 15 : 1),
       new THREE.LineBasicMaterial({ color: 0x5a4632, transparent: true, opacity: 0.3 })));
   }
   return mesh;
