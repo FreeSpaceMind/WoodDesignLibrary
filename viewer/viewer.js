@@ -12,7 +12,7 @@
 // a unit-centred box or cylinder (rotations included).
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { Brush, Evaluator, SUBTRACTION } from 'three-bvh-csg';
 
 const container = document.getElementById('view');
 const info = document.getElementById('info');
@@ -227,34 +227,62 @@ function woodMaterials(p) {
   return [mk(side), mk(end), mk(p.figure.startsWith('ply-') ? plyEdge() : side)];
 }
 
+// Notches, dados, cutouts and holes, subtracted from the board. Each cut is a convex outline swept
+// along `dir`; the build already pushed it a hair past the board's faces.
+const csg = new Evaluator();
+csg.attributes = ['position', 'normal'];
+csg.useGroups = false;
+function prismGeometry(pts, dir) {
+  const n = pts.length, top = pts.map((q) => q.map((x, i) => x + dir[i]));
+  const P = [];
+  const tri = (a, b, c) => P.push(...a, ...b, ...c);
+  for (let i = 1; i < n - 1; i++) { tri(pts[0], pts[i + 1], pts[i]); tri(top[0], top[i], top[i + 1]); }
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n;
+    tri(pts[i], pts[j], top[j]); tri(pts[i], top[j], top[i]);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+  // The outline may wind either way: flip the triangles if the solid came out inside-out.
+  g.computeBoundingBox();
+  const c = g.boundingBox.getCenter(new THREE.Vector3());
+  const a = new THREE.Vector3(...P.slice(0, 3)), b = new THREE.Vector3(...P.slice(3, 6)), d = new THREE.Vector3(...P.slice(6, 9));
+  const nrm = b.clone().sub(a).cross(d.clone().sub(a));
+  if (nrm.dot(a.clone().sub(c)) < 0) {
+    for (let i = 0; i < P.length; i += 9) for (let k = 0; k < 3; k++) [P[i + 3 + k], P[i + 6 + k]] = [P[i + 6 + k], P[i + 3 + k]];
+    g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+  }
+  g.computeVertexNormals();
+  return g;
+}
+function cutAway(geo, cuts) {
+  geo = geo.toNonIndexed(); geo.deleteAttribute('uv');
+  let brush = new Brush(geo);
+  brush.updateMatrixWorld();
+  for (const c of cuts) {
+    const cutter = new Brush(prismGeometry(c.pts, c.dir));
+    cutter.updateMatrixWorld();
+    brush = csg.evaluate(brush, cutter, SUBTRACTION);
+  }
+  return brush.geometry;
+}
+
 function makeMesh(p, idx) {
   let geo;
   if (p.shape === 'prism') {
     const shape = new THREE.Shape(p.profile.map(([x, y]) => new THREE.Vector2(x, y)));
     for (const h of p.holes || []) shape.holes.push(new THREE.Path(h.map(([x, y]) => new THREE.Vector2(x, y))));
     geo = new THREE.ExtrudeGeometry(shape, { depth: p.depth, bevelEnabled: false });
+    if (p.cuts && p.cuts.length) geo = cutAway(geo, p.cuts);
   } else if (p.shape === 'cylinder') {
     const la = p.axis;
     const d = p.size[[0, 1, 2].find((i) => i !== la)];
     geo = new THREE.CylinderGeometry(d / 2, d / 2, p.size[la], 40, 1, !!p.open);
     if (la === 0) geo.rotateZ(-Math.PI / 2);
     if (la === 2) geo.rotateX(Math.PI / 2);
-  } else if (p.endSlot) {
-    // An open slot sawn down into one end (the boom lamp's post): the body below it, a cheek each side.
-    const { la, ta, w, depth } = p.endSlot;
-    const box = (size, at) => new THREE.BoxGeometry(...size).translate(...at);
-    const s = [...p.size], c = (p.size[ta] - w) / 2;
-    const body = [...s]; body[la] -= depth;
-    const at0 = [0, 0, 0]; at0[la] = -depth / 2;
-    const parts = [box(body, at0)];
-    for (const side of [-1, 1]) {
-      const cs = [...s]; cs[la] = depth; cs[ta] = c;
-      const at = [0, 0, 0]; at[la] = s[la] / 2 - depth / 2; at[ta] = side * (w / 2 + c / 2);
-      parts.push(box(cs, at));
-    }
-    geo = mergeGeometries(parts.map((g) => g.toNonIndexed()));
   } else {
     geo = new THREE.BoxGeometry(...p.size);
+    if (p.cuts && p.cuts.length) geo = cutAway(geo, p.cuts);
   }
   const wood = p.figure && p.figure !== 'steel' && p.opacity >= 1;
   let mat;

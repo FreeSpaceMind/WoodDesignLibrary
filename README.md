@@ -98,7 +98,8 @@ to `--stain` at build time.
   Place it axis-aligned with `origin` (min corner) and `size`, then optionally rotate it:
   `rotate=[("y", -8)]` about `pivot` (right-hand rule; that example tilts the +X end up 8°).
 - Parts with the same name, size, shape and material are grouped in the cut list.
-- `features` appear on part drawings (not cut out of the 3D model): `corner_notch`, `hole`,
+- `features` appear on part drawings and step pictures, and the 3D view cuts the notches, dados,
+  cutouts and holes out of the part (with three-bvh-csg): `corner_notch`, `hole`,
   `hole_row`, `holes` (a set, each position labelled), `dado`, `notch` (edge notches, e.g. cross-laps), `radius` (labels a rounded corner),
   `rect_cutout`, `end_slot`, and `open_ends` (an open tube, for shades). A `slot` (round-ended)
   is also cut through a prism in the 3D model and drawn on the assembly views.

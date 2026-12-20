@@ -15,7 +15,7 @@ PARAMS = {
     "width": 32.0,       # outside, side to side
     "height": 60.0,
     "shelves": 5,        # including the bottom and top shelves
-    "lp_shelf": True,    # bottom opening tall enough for LP records
+    "lp_shelf": False,   # True: bottom opening tall enough for LP records, the rest evenly spaced above it
     "radius": 3.0,       # top corners of the sides
     "ears": 4.0,         # how far the sides rise above the top shelf
     "hand_slots": True,  # round-ended slot through the top of each side
@@ -30,6 +30,7 @@ VARIANTS = {
     "small": ("24\" wide, 48\" tall, 4 shelves", {"width": 24.0, "height": 48.0, "shelves": 4}),
     "tall": ("32\" wide, 72\" tall, 6 shelves", {"height": 72.0, "shelves": 6}),
     "wide": ("40\" wide, 60\" tall", {"width": 40.0}),
+    "lp": ("Tall bottom shelf for LPs", {"lp_shelf": True}),
     "steel": ("With steel rods", {"steel_rods": True}),
     "walnut": ("Walnut", {"species": "Walnut"}),
 }

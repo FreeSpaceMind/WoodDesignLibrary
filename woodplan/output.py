@@ -8,6 +8,7 @@ printing or other tools.
 """
 from __future__ import annotations
 
+import dataclasses
 import json
 import re
 from html import escape
@@ -273,6 +274,42 @@ def _figure(m) -> str:
     return ("ply-" if m.kind == "sheet" else "") + fig
 
 
+def _cuts(part) -> list:
+    """The part's notches, dados, cutouts and holes as prisms to subtract in the 3D view: each is
+    {"pts": outline at its near face, "dir": the extrusion}, in the mesh's own frame (centred on the part,
+    before rotation). Cutters overshoot the part's faces a little so the subtraction leaves no skins."""
+    if part.shape == "cylinder":
+        return []
+    la, wa, ta = part.axes
+    L, W, T = part.size[la], part.size[wa], part.size[ta]
+    eps = 0.02
+    prism = part.shape == "prism"        # extruded from its outline: (u, v) in the outline's plane, w from 0
+    if prism:
+        L, W = max(u for u, _ in part.profile), max(v for _, v in part.profile)
+
+    def out(x, hi):   # push a coordinate on a face of the part just outside it
+        return -eps if abs(x) < 1e-6 else hi + eps if abs(x - hi) < 1e-6 else x
+    cuts = []
+    feats = [f for f in part.features if not (prism and f.get("type") == "slot")]   # the viewer cuts prism slots itself
+    flip = prism and (la, wa, ta) not in ((0, 1, 2), (1, 2, 0), (2, 0, 1))   # matrix4 runs w backwards then
+    for pts, w0, w1 in pictures.voids(dataclasses.replace(part, features=feats)):
+        if flip:
+            w0, w1 = T - w1, T - w0
+        w0, w1 = out(w0, T), out(w1, T)
+        local = []
+        for u, v in pts:
+            q = [0.0, 0.0, 0.0]
+            if prism:
+                q = [out(u, L), out(v, W), w0]
+            else:
+                q[la], q[wa], q[ta] = out(u, L) - L / 2, out(v, W) - W / 2, w0 - T / 2
+            local.append([round(x, 4) for x in q])
+        d = [0.0, 0.0, 0.0]
+        d[2 if prism else ta] = round(w1 - w0, 4)
+        cuts.append({"pts": local, "dir": d})
+    return cuts
+
+
 def design_payload(design_id: str, p: Plan) -> dict:
     """Everything the page needs for one design."""
     d = p.d
@@ -291,8 +328,7 @@ def design_payload(design_id: str, p: Plan) -> dict:
             "profile": part.profile, "depth": part.size[part.axes[2]],
             "holes": [stadium(f["a"], f["b"], f["d"]) for f in part.features if f.get("type") == "slot"],
             "color": m.color, "opacity": m.opacity, "glow": m.glow, "stainable": m.takes_stain, "group": part.group,
-            "endSlot": next(({"la": part.axes[0], "ta": part.axes[2], "w": f["width"], "depth": f["depth"]}
-                             for f in part.features if f.get("type") == "end_slot" and not part.rotate), None),
+            "cuts": _cuts(part),
             "explode": off, "figure": _figure(m), "thick": part.axes[2] if part.shape != "prism" else 2,
             "grain": part.length_axis if part.shape != "prism" else 0,
             "marks": [{"kind": kind, "pts": [[round(x - n[i] * 0.012, 4) for i, x in enumerate(q)]
@@ -326,8 +362,11 @@ PAGE_CSS = """
   html, body { margin: 0; height: 100%; font: 14px/1.5 system-ui, -apple-system, sans-serif; color: var(--ink); background: #fff; }
   header { display: flex; align-items: center; gap: 12px; padding: 10px 18px; border-bottom: 1px solid var(--line); background: #fff;
            position: sticky; top: 0; z-index: 5; flex-wrap: wrap; min-height: 54px; }
-  header h1 { font-size: 17px; margin: 0; }
-  header .meta { color: var(--muted); font-size: 13px; }
+  header h1 { font-size: 17px; margin: 0; white-space: nowrap; }
+  header .meta { color: var(--muted); font-size: 13px; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  @media screen and (min-width: 701px) {   /* one row: the size and version give way before the tabs wrap */
+    header { flex-wrap: nowrap; } header nav, header .btn { flex-shrink: 0; } #variant { min-width: 80px; flex-shrink: 1; }
+  }
   button, select, input { font: inherit; }
   .btn { border: 1px solid var(--line); background: #fff; padding: 6px 14px; border-radius: 6px; cursor: pointer; }
   .btn.on { background: var(--ink); color: #fff; border-color: var(--ink); }

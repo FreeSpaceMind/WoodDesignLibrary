@@ -258,6 +258,52 @@ def _voids_svg(p: Part, cam, tf, offset, pale, others=()) -> list[str]:
     return out
 
 
+def draw_order(shown: list, cam: Camera) -> list:
+    """Back to front, for painting. Two parts whose boxes don't overlap have a plane between them, and
+    the one on the eye's side of it is in front; that holds however big or long they are, where comparing
+    centres does not (a long shelf's centre sits behind the side panel that hides its end). Parts that
+    overlap (laps, dados, tenons in slots) are ordered along the axis where they overlap least."""
+    e = cam.e
+    boxes = []
+    for p, o, _ in shown:
+        lo, hi = [], []
+        for k in range(3):
+            a, b = p.bounds(k)
+            lo.append(a + o[k]); hi.append(b + o[k])
+        corners = [cam.project((x, y, z)) for x in (lo[0], hi[0]) for y in (lo[1], hi[1]) for z in (lo[2], hi[2])]
+        boxes.append((lo, hi, min(c[0] for c in corners), max(c[0] for c in corners),
+                      min(c[1] for c in corners), max(c[1] for c in corners)))
+    n = len(shown)
+    depth = [cam.depth(tuple((a + b) / 2 for a, b in zip(bx[0], bx[1]))) for bx in boxes]
+    behind = [set() for _ in range(n)]          # behind[j]: parts that must be drawn before j
+    for i in range(n):
+        li, hi_, x0, x1, y0, y1 = boxes[i]
+        for j in range(i + 1, n):
+            lj, hj, u0, u1, v0, v1 = boxes[j]
+            if x1 <= u0 or u1 <= x0 or y1 <= v0 or v1 <= y0:
+                continue                        # don't overlap on the page
+            gaps = [(max(lj[k] - hi_[k], li[k] - hj[k]), k) for k in range(3)]
+            g, k = max(gaps)
+            if g > -1e-6:                       # separated along k: j is past i if lj > hi
+                j_high = lj[k] - hi_[k] >= li[k] - hj[k]
+            else:                               # interpenetrating: least overlap, relative to size
+                k = min(range(3), key=lambda k: (min(hi_[k], hj[k]) - max(li[k], lj[k]))
+                        / max(min(hi_[k] - li[k], hj[k] - lj[k]), 1e-6))
+                j_high = (lj[k] + hj[k]) > (li[k] + hi_[k])
+            if abs(e[k]) < 1e-9:
+                continue
+            j_front = j_high == (e[k] > 0)
+            (behind[j] if j_front else behind[i]).add(i if j_front else j)
+    order, done = [], set()
+    while len(order) < n:
+        ready = [k for k in range(n) if k not in done and behind[k] <= done]
+        if not ready:                           # a cycle (rotated parts' boxes): break it at the farthest
+            ready = [min((k for k in range(n) if k not in done), key=lambda k: depth[k])]
+        k = min(ready, key=lambda k: depth[k])
+        order.append(k); done.add(k)
+    return [shown[k] for k in order]
+
+
 def picture(design: Design, old: list, new: list, letters: dict, *, explode=None, view="front",
             w: int = 460, h: int = 330, labels: bool = True, window=None, zoom=None, marks: bool = True,
             margin: float | None = None) -> str:
@@ -284,7 +330,7 @@ def picture(design: Design, old: list, new: list, letters: dict, *, explode=None
     tf = lambda q: (ox + q[0] * s, oy + q[1] * s)
 
     body = []
-    for p, o, style in sorted(shown, key=lambda t: cam.depth(tuple(a + b for a, b in zip(t[0].center, t[1])))):
+    for p, o, style in draw_order(shown, cam):
         settled = [q for q, oo, _ in shown if q is not p and oo == (0.0, 0.0, 0.0)] if o == (0.0, 0.0, 0.0) else []
         body += _part_svg(p, cam, tf, o, style, settled, marks)
     if explode:
