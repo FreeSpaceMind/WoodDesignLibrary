@@ -452,18 +452,37 @@ def part_scale(parts: list, w: int = 200, h: int = 130) -> float:
     return s
 
 
-def part_picture(p: Part, letters: dict, w: int = 200, h: int = 130, scale: float | None = None) -> str:
+def part_picture(p: Part, letters: dict, w: int = 200, h: int = 130, scale: float | None = None,
+                 small: float = 45) -> str:
     """One part on its own, for the inventory. No callout: the letter goes beside it in the page.
-    With `scale` (from part_scale) every part is drawn to the same scale; otherwise it fills the box."""
+    With `scale` (from part_scale) every part is drawn to the same scale; otherwise it fills the box.
+    A part that comes out under `small` px across at that scale is drawn true size on the left, with
+    an enlarged inset beside it."""
     cam = Camera("front")
     pts = [cam.project(q) for q in p.points(12)]
     x0, x1 = min(x for x, _ in pts), max(x for x, _ in pts)
     y0, y1 = min(y for _, y in pts), max(y for _, y in pts)
     m = 10
-    s = scale or min((w - 2 * m) / max(x1 - x0, 1e-6), (h - 2 * m) / max(y1 - y0, 1e-6))
-    ox = (w - (x1 - x0) * s) / 2 - x0 * s
-    oy = (h - (y1 - y0) * s) / 2 - y0 * s
-    body = _part_svg(p, cam, lambda q: (ox + q[0] * s, oy + q[1] * s), marks=False)
+
+    def draw(s, cx, cy):
+        ox, oy = cx - (x0 + x1) / 2 * s, cy - (y0 + y1) / 2 * s
+        return _part_svg(p, cam, lambda q: (ox + q[0] * s, oy + q[1] * s), marks=False)
+
+    fit = lambda bw, bh: min((bw - 2 * m) / max(x1 - x0, 1e-6), (bh - 2 * m) / max(y1 - y0, 1e-6))
+    if not scale:
+        body = draw(fit(w, h), w / 2, h / 2)
+    elif max(x1 - x0, y1 - y0) * scale >= small:
+        body = draw(scale, w / 2, h / 2)
+    else:
+        bx, bw = w * 0.36, w * 0.62              # the inset box, right of the true-size part
+        tx = w * 0.17
+        body = draw(scale, tx, h / 2)
+        body.append(f"<line x1='{tx + 8:.1f}' y1='{h / 2:.1f}' x2='{bx:.1f}' y2='{h / 2:.1f}' stroke='#999' "
+                    "stroke-width='0.8' stroke-dasharray='3 3'/>")
+        body.append(f"<rect x='{bx:.1f}' y='4' width='{bw:.1f}' height='{h - 8}' rx='8' fill='#fbfaf7' "
+                    "stroke='#999' stroke-width='0.8' stroke-dasharray='3 3'/>")
+        body += draw(fit(bw, h - 22), bx + bw / 2, h / 2 + 6)
+        body.append(f"<text x='{bx + 7:.1f}' y='19' font-size='13' fill='#7a6f63' {FONT}>enlarged</text>")
     return f"<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 {w} {h}' width='{w}' height='{h}'>{''.join(body)}</svg>"
 
 

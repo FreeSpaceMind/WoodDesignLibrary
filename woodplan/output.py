@@ -191,7 +191,7 @@ def _instructions_html(p: Plan) -> str:
             bought.setdefault(part.name, []).append(part)
     flat = {c.letter: pictures.lie_flat(c.instances[0]) for c in p.items}   # as on the bench, so length reads as length
     scale = pictures.part_scale(list(flat.values()) + [ps[0] for ps in bought.values()])
-    html = ["<h2>What's in it</h2><p class=muted>Drawn to the same scale.</p><div class=inv>"]
+    html = ["<h2>What's in it</h2><p class=muted>Drawn to the same scale; small parts also get an enlarged view.</p><div class=inv>"]
     for c in p.items:
         size = (f"Ø {fmt_in(c.t)} x {fmt_in(c.l)}" if c.shape == "cylinder"
                 else f"{fmt_in(c.t)} x {fmt_in(c.w)} x {fmt_in(c.l)}")
