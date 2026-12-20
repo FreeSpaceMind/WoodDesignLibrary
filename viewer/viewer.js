@@ -4,6 +4,9 @@
 //   setStain(stain | null)      { color: '#rrggbb', strength: 0..1 } applied to stainable parts
 //   setGroupVisible(name, on)   show/hide a part group
 //   setJoinery(on)              see-through wood with the dowels, screws and fasteners showing
+//   setExplode(t)               0..1: pull the parts apart along the offsets the build worked out
+//                               (part.explode, in gaps, times model.gaps inches); tenons and dowels
+//                               float between their two parts, screws travel with the part they go through
 //   resize()                    call after the container becomes visible
 // Model units are inches with Z up; each part carries a column-major 4x4 matrix that places
 // a unit-centred box or cylinder (rotations included).
@@ -53,6 +56,8 @@ let joinMeshes = [];
 let stain = null;
 let selected = null;
 let joineryMode = false;
+let explodeT = 0;
+let gaps = [0, 0, 0];
 
 // ------------------------------------------------------------------ textures
 // Procedural, so the page stays a single offline file. Textures are near-white grain patterns;
@@ -278,7 +283,7 @@ function joineryMeshes(model) {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
     const m = new THREE.Mesh(g, mk.kind === 'recess' ? recessMat : markMat);
-    m.userData = { group: p.group, mark: true };
+    m.userData = { group: p.group, mark: true, ia: model.parts.indexOf(p) };
     out.push(m);
   }
   for (const j of model.joints || []) {
@@ -298,7 +303,7 @@ function joineryMeshes(model) {
       m.position.copy(a.clone().add(b).multiplyScalar(0.5));
       const z = b.clone().sub(a).normalize(), y = new THREE.Vector3(...j.wdir), x = y.clone().cross(z);
       m.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, z));
-      m.userData = { group: j.group, fastener: true };
+      m.userData = { group: j.group, fastener: true, ia: j.ia, ib: j.ib, base: m.position.clone() };
       out.push(m);
       continue;
     }
@@ -315,7 +320,8 @@ function joineryMeshes(model) {
     m.position.copy(a.clone().add(b).multiplyScalar(0.5));
     m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
     if (j.kind === 'fig8') m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, 1));
-    m.userData = { group: j.group, fastener: true };
+    // Dowels float between their two parts; screws and figure-8s travel with the part they go through.
+    m.userData = { group: j.group, fastener: true, ia: j.ia, ib: j.kind === 'dowel' ? j.ib : j.ia, base: m.position.clone() };
     out.push(m);
   }
   return out;
@@ -329,7 +335,33 @@ function applyJoineryMode() {
     mt.depthWrite = !joineryMode;
     mt.needsUpdate = true;
   }
-  for (const m of joinMeshes) if (m.userData.fastener) m.visible = joineryMode && groupOn(m.userData.group);
+  for (const m of joinMeshes) if (m.userData.fastener) m.visible = fastenersOn() && groupOn(m.userData.group);
+}
+const fastenersOn = () => joineryMode || explodeT > 0;
+
+function partOffset(i) {
+  const p = meshes[i]?.userData;
+  if (!p || !p.explode) return new THREE.Vector3();
+  return new THREE.Vector3(p.explode[0] * gaps[0], p.explode[1] * gaps[1], p.explode[2] * gaps[2]).multiplyScalar(explodeT);
+}
+function applyExplode() {
+  for (const m of meshes) {
+    const o = partOffset(meshes.indexOf(m));
+    m.matrix.fromArray(m.userData.matrix);
+    m.matrix.elements[12] += o.x; m.matrix.elements[13] += o.y; m.matrix.elements[14] += o.z;
+    m.matrixWorldNeedsUpdate = true;
+  }
+  for (const m of joinMeshes) {
+    const u = m.userData;
+    if (u.ia === undefined) continue;
+    const o = partOffset(u.ia).add(partOffset(u.ib ?? u.ia)).multiplyScalar(0.5);
+    if (u.mark) m.position.copy(o); else m.position.copy(u.base).add(o);
+  }
+}
+function setExplode(t) {
+  explodeT = t;
+  applyExplode();
+  applyJoineryMode();
 }
 const hidden = new Set();
 const groupOn = (g) => !hidden.has(g);
@@ -355,6 +387,8 @@ function load(model) {
   });
   joinMeshes = joineryMeshes(model);
   for (const m of joinMeshes) scene.add(m);
+  gaps = model.gaps || [0, 0, 0];
+  applyExplode();
   applyJoineryMode();
   const center = bounds.getCenter(new THREE.Vector3());
   const size = bounds.getSize(new THREE.Vector3());
@@ -373,7 +407,7 @@ function setStain(s) {
 function setGroupVisible(group, on) {
   if (on) hidden.delete(group); else hidden.add(group);
   for (const m of meshes) if (m.userData.group === group) m.visible = on;
-  for (const m of joinMeshes) if (m.userData.group === group) m.visible = on && (m.userData.mark || joineryMode);
+  for (const m of joinMeshes) if (m.userData.group === group) m.visible = on && (m.userData.mark || fastenersOn());
 }
 
 function resize() {
@@ -410,5 +444,5 @@ renderer.domElement.addEventListener('click', (e) => {
   requestAnimationFrame(loop);
 })();
 
-window.woodplan = { load, setStain, setGroupVisible, setJoinery, resize, blend };
+window.woodplan = { load, setStain, setGroupVisible, setJoinery, setExplode, resize, blend };
 window.dispatchEvent(new Event('woodplan-ready'));

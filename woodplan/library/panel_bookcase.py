@@ -156,6 +156,10 @@ def build(width, height, shelves, lp_shelf, radius, ears, hand_slots, steel_rods
 
     d.height_marks = [(z + T, f"shelf {i + 1}") for i, z in enumerate(zs)]
     d.load("Shelf", 20, "hardcover books")
+    if front_edge:
+        d.glue("Shelf edge", "Shelf")
+    for rail in ("Kick rail", "Wall rail") + (("Back rail",) if mid is not None else ()):
+        d.glue(rail, "Shelf")
 
     for rail in ("Kick rail", "Wall rail") + (("Back rail",) if mid is not None else ()):
         d.pocket_screws(rail, "Side", n=2, face="back")

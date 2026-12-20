@@ -44,6 +44,12 @@ def contact(a, b):
     return None
 
 
+def _ix(design, a, b):
+    """Indices of the two joined parts in design.parts (the 3D view moves a joint with them)."""
+    find = lambda q: next(i for i, p in enumerate(design.parts) if p is q)
+    return {"ia": find(a), "ib": find(b)}
+
+
 def _pairs(design, a_ref, b_ref):
     out = []
     for a in design.find(a_ref):
@@ -96,7 +102,7 @@ def dowels(design, a_ref, b_ref, n=2, d=0.25, length=1.25, group=None):
             c = tuple(p)
             _mark(a, "bore", c, _unit(k, -s), d, da, dowel=length)
             _mark(b, "bore", c, _unit(k, s), d, db, dowel=length)
-            design.joints.append(dict(kind="dowel", d=d, group=group or a.group, length=length, fits=da + db >= length - 1e-6,
+            design.joints.append(dict(kind="dowel", d=d, group=group or a.group, **_ix(design, a, b), length=length, fits=da + db >= length - 1e-6,
                                       a=tuple(c[i] - s * da * (i == k) for i in range(3)),
                                       b=tuple(c[i] + s * db * (i == k) for i in range(3))))
 
@@ -117,7 +123,7 @@ def tenons(design, a_ref, b_ref, n=1, thick=0.25, width=1.0, into_b=0.5, into_a=
             kw = dict(along=_unit(along), length=width)
             _mark(a, "mortise", c, _unit(k, -s), thick, into_a, **kw)
             _mark(b, "mortise", c, _unit(k, s), thick, into_b, **kw)
-            design.joints.append(dict(kind="tenon", d=thick, w=width, group=group or a.group, wdir=_unit(along),
+            design.joints.append(dict(kind="tenon", d=thick, w=width, group=group or a.group, **_ix(design, a, b), wdir=_unit(along),
                                       a=tuple(c[i] - s * into_a * (i == k) for i in range(3)),
                                       b=tuple(c[i] + s * into_b * (i == k) for i in range(3))))
 
@@ -156,7 +162,7 @@ def pocket_screws(design, a_ref, b_ref, n=2, face="inside", screw=1.25, group=No
             end = list(p)
             end[k] += s * (screw - dist * 0.45)
             end[fa] -= fs * t * 0.6
-            design.joints.append(dict(kind="screw", via="pocket", d=0.16, group=group or a.group, a=tuple(start), b=tuple(end)))
+            design.joints.append(dict(kind="screw", via="pocket", d=0.16, group=group or a.group, **_ix(design, a, b), a=tuple(start), b=tuple(end)))
 
 
 def screws(design, a_ref, b_ref, n=2, length=1.5, group=None):
@@ -169,7 +175,7 @@ def screws(design, a_ref, b_ref, n=2, length=1.5, group=None):
             _mark(a, "bore", c, _unit(k, s), 0.35, 0.12)
             end = list(p)
             end[k] += s * length
-            design.joints.append(dict(kind="screw", d=0.16, group=group or a.group, a=c, b=tuple(end)))
+            design.joints.append(dict(kind="screw", d=0.16, group=group or a.group, **_ix(design, a, b), a=c, b=tuple(end)))
 
 
 def fig8(design, a_ref, b_ref, n=2, d=0.75, face="inside", group=None):
@@ -183,8 +189,15 @@ def fig8(design, a_ref, b_ref, n=2, d=0.75, face="inside", group=None):
             _mark(a, "recess", tuple(p), _unit(k, -s), d, 0.125)
             q = list(p)
             q[fa] += fs * d * 0.75
-            design.joints.append(dict(kind="fig8", d=d, group=group or a.group, a=tuple(p), b=tuple(q),
+            design.joints.append(dict(kind="fig8", d=d, group=group or a.group, **_ix(design, a, b), a=tuple(p), b=tuple(q),
                                       parts=(a.name, b.name)))
+
+
+def glue(design, a_ref, b_ref, group=None):
+    """Parts glued face to face with no fastener (an edging strip, a glued-up sleeve). Nothing is
+    drawn; the exploded 3D view keeps them together."""
+    for a, b, _ in _pairs(design, a_ref, b_ref):
+        design.joints.append(dict(kind="glue", group=group or a.group, **_ix(design, a, b)))
 
 
 def marks_world(part):

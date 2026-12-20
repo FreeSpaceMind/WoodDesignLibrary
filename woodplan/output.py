@@ -13,7 +13,7 @@ import re
 from html import escape
 from pathlib import Path
 
-from . import bom, checks, cutting, drawings, finishes, joinery, pictures, stability
+from . import bom, checks, cutting, drawings, explode, finishes, joinery, pictures, stability
 from .model import Design, Hardware, Step, fmt_in, stadium
 
 ASSETS = Path(__file__).parent / "assets"
@@ -188,7 +188,8 @@ def design_payload(design_id: str, p: Plan) -> dict:
     d = p.d
     letters = {id(inst): c.letter for c in p.items for inst in c.instances}
     parts = []
-    for part in d.parts:
+    offsets = explode.offsets(d)
+    for part, off in zip(d.parts, offsets):
         m = d.materials[part.material]
         t, w, l = part.dims
         dims = f"Ø {fmt_in(t)} x {fmt_in(l)}" if part.shape == "cylinder" else f"{fmt_in(t)} x {fmt_in(w)} x {fmt_in(l)}"
@@ -200,7 +201,7 @@ def design_payload(design_id: str, p: Plan) -> dict:
             "profile": part.profile, "depth": part.size[part.axes[2]],
             "holes": [stadium(f["a"], f["b"], f["d"]) for f in part.features if f.get("type") == "slot"],
             "color": m.color, "opacity": m.opacity, "glow": m.glow, "stainable": m.takes_stain, "group": part.group,
-            "figure": _figure(m), "thick": part.axes[2] if part.shape != "prism" else 2,
+            "explode": off, "figure": _figure(m), "thick": part.axes[2] if part.shape != "prism" else 2,
             "grain": part.length_axis if part.shape != "prism" else 0,
             "marks": [{"kind": kind, "pts": [[round(x - n[i] * 0.012, 4) for i, x in enumerate(q)]
                                              for q in joinery.outline(kind, c, n, al, mk)]}
@@ -217,7 +218,8 @@ def design_payload(design_id: str, p: Plan) -> dict:
         "stain": finishes.stain(d.stain).name,
         "thumb": re.sub(r"<defs>.*?</defs>", "", drawings.thumbnail(d)),
         "groups": sorted({x.group for x in d.parts}),
-        "model": {"parts": parts, "joints": d.joints},
+        "model": {"parts": parts, "joints": [j for j in d.joints if j["kind"] != "glue"],
+                  "gaps": explode.gaps(d)},
         "bom": f"<p>{_inline(d.description)}</p>" + _bom_html(p),
         "drawings": sheets,
         "instructions": _instructions_html(p),
@@ -536,6 +538,7 @@ function fitHeader() {
 function start() {
   setupStainUI();
   $('#joinery').onchange = (e) => window.woodplan.setJoinery(e.target.checked);
+  $('#explode').oninput = (e) => window.woodplan.setExplode(e.target.value / 100);
   $('#controls-toggle').onclick = () => $('#controls').classList.toggle('open');
   new ResizeObserver(fitHeader).observe(document.querySelector('header'));
   window.addEventListener('resize', fitHeader);
@@ -585,7 +588,8 @@ def site_html(payloads: list[dict], title: str = "Design Library", inline_varian
     <button id="stain-delete" class="btn small">Delete</button></div>
   <div id="stain-note" class="muted"></div>
   <div class="row" id="groups"></div>
-  <div class="row"><label><input type="checkbox" id="joinery"> See-through: show dowels, screws and fasteners</label></div>
+  <div class="row"><label><input type="checkbox" id="joinery"> See-through: show tenons, dowels, screws and fasteners</label></div>
+  <div class="row"><label for="explode">Explode</label><input id="explode" type="range" min="0" max="100" value="0"></div>
   <div class="muted">Drag to orbit, scroll or pinch to zoom, right-drag or two-finger drag to pan. Stain is a preview; the shopping list uses the stain chosen at build time.</div>
   </div>
 </div>

@@ -190,6 +190,13 @@ def build(footprint, pivot_low, height_adjust, height_step, setting, boom_angle,
     # ------------------------------------------------------------- joinery
     d.tenons("Base band end", "Base band", n=1, thick=TENON_T, width=TENON_W, into_b=INTO_BAND, into_a=INTO_END)
     n_tenons = sum(1 for j in d.joints if j["kind"] == "tenon")
+    for band in ("Base band", "Base band end"):
+        d.glue(band, "Base deck")
+    d.glue("Sleeve wall", "Sleeve wall, drilled")
+    for c in ("Collar", "Collar end"):
+        for w in ("Sleeve wall", "Sleeve wall, drilled"):
+            d.glue(c, w)
+    d.glue("Collar end", "Collar")
     d.screws("Base deck", "Collar", n=2)
     d.screws("Base deck", "Collar end", n=2)
 

@@ -62,7 +62,9 @@ A design file outside the library also works: `python3 -m woodplan build path/to
   faint maple, strongly banded fir and pine), with end grain on board ends and the plies showing
   on plywood edges; steel is brushed metal. The textures are drawn in the browser, so the page
   stays one offline file. **See-through** makes the wood translucent to show loose tenons, dowels,
-  screws and figure-8 fasteners.
+  screws and figure-8 fasteners. **Explode** pulls the parts apart: tenons and dowels float
+  between the two parts they join, lined up with both mortises, and screws travel with the part
+  they go through.
 - **BOM & tools**: cut list, shopping list, and to-scale **cutting diagrams** for every board and
   sheet (sheets are broken down in rip strips, grain along each part's length).
 - **Instructions**: picture steps with holes drawn where they are drilled, and round close-ups
@@ -116,6 +118,13 @@ to `--stain` at build time.
   cut, which also lays the parts flat; `zoom="pocket"`, `"bore"`, `"mortise"` or `"recess"` picks
   which marks get the close-up and face up, and `zoom=False` turns the close-up off) and the
   fasteners in the 3D view. Parts must not be rotated.
+- `design.glue(a, b)` records parts glued face to face with no fastener (an edging strip, a
+  glued-up sleeve). Nothing is drawn; the exploded view keeps them together.
+- The exploded view is worked out at build time (`woodplan/explode.py`) from how parts touch:
+  touching parts move apart along the contact; parts joined by tenons, dowels, screws or glue stay
+  lined up across it; overlapping parts (laps, dados) come apart along the axis that frees them
+  soonest. It works from world-aligned bounds, so pieces that nest (a post in a sleeve) or are
+  rotated (the boom) don't come apart the way you would assemble them.
 - Half-laps and housings are `notch` features: overlap the two parts in the model and notch one or
   both (see the shelf lamp's crossbar and the record stand).
 - `design.load("Shelf", 20, "books")` declares what a shelf carries (lb per running foot) for the

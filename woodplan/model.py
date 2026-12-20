@@ -365,6 +365,10 @@ class Design:
         from . import joinery
         joinery.screws(self, a, b, n, length)
 
+    def glue(self, a: str, b: str):
+        from . import joinery
+        joinery.glue(self, a, b)
+
     def fig8(self, a: str, b: str, n: int = 2, face: str = "inside"):
         from . import joinery
         joinery.fig8(self, a, b, n, face=face)
