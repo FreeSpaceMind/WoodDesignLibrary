@@ -185,19 +185,21 @@ def _layout_html(p: Plan) -> str:
 def _instructions_html(p: Plan) -> str:
     d = p.d
     letters = {id(inst): c.letter for c in p.items for inst in c.instances}
-    html = ["<h2>What's in it</h2><div class=inv>"]
-    for c in p.items:
-        size = (f"Ø {fmt_in(c.t)} x {fmt_in(c.l)}" if c.shape == "cylinder"
-                else f"{fmt_in(c.t)} x {fmt_in(c.w)} x {fmt_in(c.l)}")
-        html.append(f"<div class=card>{pictures.part_picture(c.instances[0], letters)}"
-                    f"<div><b class=letter>{c.letter}</b> <b>×{c.qty}</b> {escape(c.name)}"
-                    f"<div class=muted>{size}</div></div></div>")
     bought = {}
     for part in d.parts:
         if d.materials[part.material].kind == "purchased":
             bought.setdefault(part.name, []).append(part)
+    flat = {c.letter: pictures.lie_flat(c.instances[0]) for c in p.items}   # as on the bench, so length reads as length
+    scale = pictures.part_scale(list(flat.values()) + [ps[0] for ps in bought.values()])
+    html = ["<h2>What's in it</h2><p class=muted>Drawn to the same scale.</p><div class=inv>"]
+    for c in p.items:
+        size = (f"Ø {fmt_in(c.t)} x {fmt_in(c.l)}" if c.shape == "cylinder"
+                else f"{fmt_in(c.t)} x {fmt_in(c.w)} x {fmt_in(c.l)}")
+        html.append(f"<div class=card>{pictures.part_picture(flat[c.letter], letters, scale=scale)}"
+                    f"<div><b class=letter>{c.letter}</b> <b>×{c.qty}</b> {escape(c.name)}"
+                    f"<div class=muted>{size}</div></div></div>")
     for name, ps in bought.items():
-        html.append(f"<div class=card>{pictures.part_picture(ps[0], letters)}"
+        html.append(f"<div class=card>{pictures.part_picture(ps[0], letters, scale=scale)}"
                     f"<div><b>×{len(ps)}</b> {escape(name)}<div class=muted>bought</div></div></div>")
     html.append("</div><p class=muted>Hardware, supplies and tools are on the "
                 "<a href='#' data-tab='bom'>BOM &amp; tools</a> tab.</p>")

@@ -388,6 +388,11 @@ def _bench_pose(p: Part, prefer=None) -> Part:
     return best
 
 
+def lie_flat(p: Part) -> Part:
+    """A part lying flat on its widest face, long way across, for the inventory."""
+    return _bench_pose(p, prefer=False)
+
+
 def laid_out(parts: list, letters: dict, prefer=None) -> list:
     """One part per letter, laid flat side by side as if on a bench (for cutting and marking steps)."""
     import dataclasses
@@ -435,14 +440,27 @@ def step_picture(design: Design, st: Step, old: list, add: list, focus: list, le
     return picture(design, [], design.parts, letters, view=st.view, labels=False, marks=st.marks)
 
 
-def part_picture(p: Part, letters: dict, w: int = 200, h: int = 130) -> str:
-    """One part on its own, for the inventory. No callout: the letter goes beside it in the page."""
+def part_scale(parts: list, w: int = 200, h: int = 130) -> float:
+    """One scale (px per inch) that fits the biggest of `parts`, so inventory pictures compare by size."""
+    cam = Camera("front")
+    s = float("inf")
+    for p in parts:
+        pts = [cam.project(q) for q in p.points(12)]
+        pw = max(x for x, _ in pts) - min(x for x, _ in pts)
+        ph = max(y for _, y in pts) - min(y for _, y in pts)
+        s = min(s, (w - 20) / max(pw, 1e-6), (h - 20) / max(ph, 1e-6))
+    return s
+
+
+def part_picture(p: Part, letters: dict, w: int = 200, h: int = 130, scale: float | None = None) -> str:
+    """One part on its own, for the inventory. No callout: the letter goes beside it in the page.
+    With `scale` (from part_scale) every part is drawn to the same scale; otherwise it fills the box."""
     cam = Camera("front")
     pts = [cam.project(q) for q in p.points(12)]
     x0, x1 = min(x for x, _ in pts), max(x for x, _ in pts)
     y0, y1 = min(y for _, y in pts), max(y for _, y in pts)
     m = 10
-    s = min((w - 2 * m) / max(x1 - x0, 1e-6), (h - 2 * m) / max(y1 - y0, 1e-6))
+    s = scale or min((w - 2 * m) / max(x1 - x0, 1e-6), (h - 2 * m) / max(y1 - y0, 1e-6))
     ox = (w - (x1 - x0) * s) / 2 - x0 * s
     oy = (h - (y1 - y0) * s) / 2 - y0 * s
     body = _part_svg(p, cam, lambda q: (ox + q[0] * s, oy + q[1] * s), marks=False)
