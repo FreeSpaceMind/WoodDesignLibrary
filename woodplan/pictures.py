@@ -134,26 +134,137 @@ class Camera:
         return _dot(q, self.e)
 
 
-def _part_svg(p: Part, cam: Camera, tf, offset=(0, 0, 0), style="new", others=(), marks=True) -> list[str]:
-    """SVG for one part: visible faces shaded, then a bold silhouette."""
+def _inside(q, clips, tol=1e-6) -> bool:
+    return all(sg * (q[k] - v) >= -tol for k, sg, v, *_ in clips)
+
+
+def _area(poly) -> float:
+    pts = [q for q, _ in poly]
+    acc = [0.0, 0.0, 0.0]
+    for a, b in zip(pts, pts[1:] + pts[:1]):
+        c = _cross(a, b)
+        acc = [x + y for x, y in zip(acc, c)]
+    return math.sqrt(sum(x * x for x in acc)) / 2
+
+
+def _void_centres(p: Part, offset) -> list:
+    """Each cut-out's middle in world space, to tell which part sits in it: [(point, round hole,
+    [outward normals of its open sides])]."""
+    la, wa, ta = p.axes
+    L, W, T = p.size[la], p.size[wa], p.size[ta]
+    prof = p.profile or [(0, 0), (L, 0), (L, W), (0, W)]
+    ub = (min(u for u, _ in prof), max(u for u, _ in prof))
+    vb = (min(v for _, v in prof), max(v for _, v in prof))
+    eps = 1e-6
+
+    def world(u, v, w):
+        q = list(p.origin)
+        q[la] += u
+        q[wa] += v
+        q[ta] += w
+        return tuple(a + b for a, b in zip(p.to_world(tuple(q)), offset))
+    out = []
+    for outline, w0, w1 in voids(p):
+        cu = sum(u for u, _ in outline) / len(outline)
+        cv = sum(v for _, v in outline) / len(outline)
+        cw = (w0 + w1) / 2
+        c = world(cu, cv, cw)
+        d = lambda du, dv, dw: _norm(_sub(world(cu + du, cv + dv, cw + dw), c))
+        opens = ([d(0, 0, -1)] if w0 < eps else []) + ([d(0, 0, 1)] if w1 > T - eps else [])
+        if not opens:                           # open only where it runs out of an edge (an end slot)
+            us, vs = [u for u, _ in outline], [v for _, v in outline]
+            opens = [n for n, edge in ((d(-1, 0, 0), min(us) < ub[0] + eps), (d(1, 0, 0), max(us) > ub[1] - eps),
+                                       (d(0, -1, 0), min(vs) < vb[0] + eps), (d(0, 1, 0), max(vs) > vb[1] - eps))
+                     if edge]
+        out.append((c, len(outline) > 8, opens))
+    return out
+
+
+def _seam(a, b, clips, pad=0.02):
+    """The stretch of a cut edge a-b that lies against the part it was cut for (in that part's own
+    frame, so a tilted part doesn't claim its whole bounding box), or None."""
+    t0, t1 = 0.0, 1.0
+    for c in clips:
+        if len(c) < 5:
+            return None
+        q, off = c[3], c[4]
+
+        def local(x):
+            x = tuple(x[n] - off[n] for n in range(3))
+            if q.rotate:
+                piv = q.pivot or q.local_center
+                r = q.rotation
+                d = _sub(x, piv)
+                x = tuple(piv[i] + sum(r[k][i] * d[k] for k in range(3)) for i in range(3))
+            return x
+        la, lb = local(a), local(b)
+        for k in range(3):
+            lo, hi = q.origin[k] - pad, q.origin[k] + q.size[k] + pad
+            d = lb[k] - la[k]
+            if abs(d) < 1e-12:
+                if not lo <= la[k] <= hi:
+                    return None
+                continue
+            ta, tb = (lo - la[k]) / d, (hi - la[k]) / d
+            t0, t1 = max(t0, min(ta, tb)), min(t1, max(ta, tb))
+    if t1 - t0 < 1e-6:
+        return None
+    return tuple(tuple(a[n] + t * (b[n] - a[n]) for n in range(3)) for t in (t0, t1))
+
+
+def _clip(pts, clips):
+    """Clip a 3D polygon to the half-spaces `clips` [(axis, sign, value): keep sign*(q[axis]-value) >= 0].
+    Returns [(point, cut)] where cut means the edge from this point to the next lies on a clip plane,
+    or None if nothing is left."""
+    poly = [(q, False) for q in pts]
+    for k, sg, v, *_ in clips:
+        out = []
+        m = len(poly)
+        for i in range(m):
+            a, fa = poly[i]
+            b, _ = poly[(i + 1) % m]
+            da, db = sg * (a[k] - v), sg * (b[k] - v)
+            if da >= 0:
+                out.append((a, fa))
+            if (da >= 0) != (db >= 0):
+                t = da / (da - db)
+                x = tuple(a[n] + t * (b[n] - a[n]) for n in range(3))
+                out.append((x, da >= 0 or fa))
+        poly = [pq for i, pq in enumerate(out) if i == 0 or _sub(pq[0], out[i - 1][0]) != (0.0, 0.0, 0.0)]
+        if len(poly) < 3:
+            return None
+    return poly
+
+
+def _part_svg(p: Part, cam: Camera, tf, offset=(0, 0, 0), style="new", others=(), marks=True, clips=()) -> list[str]:
+    """SVG for one part: visible faces shaded, then a bold silhouette. With `clips`, only the piece of
+    the part inside those half-spaces, with no lines where it was cut (see draw_order)."""
     centre = tuple(a + b for a, b in zip(p.center, offset))
     open_tube = p.shape == "cylinder" and any(f.get("type") == "open_ends" for f in p.features)
-    drawn = []
+    drawn, rim = [], []
     for pts, soft in faces(p):
         pts = [tuple(a + b for a, b in zip(q, offset)) for q in pts]
         n = _norm(_cross(_sub(pts[1], pts[0]), _sub(pts[2], pts[0])))
         mid = tuple(sum(c) / len(pts) for c in zip(*pts))
         if _dot(n, _sub(mid, centre)) < 0:
             n = tuple(-x for x in n)
+        cut = None
+        if clips:
+            poly = _clip(pts, clips)
+            if poly is None:
+                continue
+            pts, cut = [q for q, _ in poly], [c for _, c in poly]
+            rim += pts
+            mid = tuple(sum(c) / len(pts) for c in zip(*pts))
         facing = _dot(n, cam.e)
         if facing <= 1e-6 and not open_tube:
             continue
-        drawn.append((cam.depth(mid), pts, n, soft))
+        drawn.append((cam.depth(mid), pts, n, soft, cut))
     drawn.sort(key=lambda t: t[0])
     lum = _norm(LIGHT)
     pale = style == "old"
     out = []
-    for _, pts, n, soft in drawn:
+    for _, pts, n, soft, cut in drawn:
         k = 0.55 + 0.45 * max(0.0, _dot(n, lum))
         if pale:
             g = round(232 + 18 * k)
@@ -162,23 +273,53 @@ def _part_svg(p: Part, cam: Camera, tf, offset=(0, 0, 0), style="new", others=()
             g = round(196 + 59 * k)
             fill, stroke, sw = f"rgb({g},{g},{min(255, g + 2)})", "#222", 0.7
         poly = " ".join(f"{x:.1f},{y:.1f}" for x, y in (tf(cam.project(q)) for q in pts))
-        edge = f"stroke='{fill}' stroke-width='0.6'" if soft else f"stroke='{stroke}' stroke-width='{sw}' stroke-linejoin='round'"
-        out.append(f"<polygon points='{poly}' fill='{fill}' {edge}/>")
-    out += _voids_svg(p, cam, tf, offset, pale, others)
+        if soft or (cut and any(cut)):
+            out.append(f"<polygon points='{poly}' fill='{fill}' stroke='{fill}' stroke-width='0.6'/>")
+            if not soft:                           # the part's own edges only, not where the piece was cut
+                xy = [tf(cam.project(q)) for q in pts]
+                d = "".join(f"M{xy[i][0]:.1f},{xy[i][1]:.1f}L{xy[(i + 1) % len(xy)][0]:.1f},{xy[(i + 1) % len(xy)][1]:.1f}"
+                            for i in range(len(xy)) if not cut[i])
+                for i in range(len(pts)):          # where it was cut, it meets the other part: draw that bit
+                    if cut[i]:
+                        seg = _seam(pts[i], pts[(i + 1) % len(pts)], clips)
+                        if seg:
+                            (x0, y0), (x1, y1) = (tf(cam.project(q)) for q in seg)
+                            d += f"M{x0:.1f},{y0:.1f}L{x1:.1f},{y1:.1f}"
+                if d:
+                    out.append(f"<path d='{d}' fill='none' stroke='{stroke}' stroke-width='{sw}' stroke-linecap='round'/>")
+        else:
+            out.append(f"<polygon points='{poly}' fill='{fill}' stroke='{stroke}' stroke-width='{sw}' stroke-linejoin='round'/>")
+    out += _voids_svg(p, cam, tf, offset, pale, others, clips)
     if marks:
-        out += _joinery_svg(p, cam, tf, offset, pale, others)
-    sil = hull([tf(cam.project(tuple(a + b for a, b in zip(q, offset)))) for q in p.points(20)])
-    out.append(f"<polygon points='{' '.join(f'{x:.1f},{y:.1f}' for x, y in sil)}' fill='none' "
-               f"stroke='{'#b0b0b0' if pale else '#111'}' stroke-width='{0.8 if pale else 1.6}' stroke-linejoin='round'/>")
+        out += _joinery_svg(p, cam, tf, offset, pale, others, clips)
+    colour, width = ('#b0b0b0', 0.8) if pale else ('#111', 1.6)
+    if not clips:
+        sil = hull([tf(cam.project(tuple(a + b for a, b in zip(q, offset)))) for q in p.points(20)])
+        out.append(f"<polygon points='{' '.join(f'{x:.1f},{y:.1f}' for x, y in sil)}' fill='none' "
+                   f"stroke='{colour}' stroke-width='{width}' stroke-linejoin='round'/>")
+    elif rim:
+        # The piece's outline, less the stretches that lie on a cut plane (the rest of the part carries on there).
+        on = {}
+        for q in rim:
+            x, y = tf(cam.project(q))
+            on.setdefault((round(x, 6), round(y, 6)), set()).update(
+                i for i, (k, sg, v, *_) in enumerate(clips) if abs(q[k] - v) < 1e-6)
+        sil = hull([xy for xy in on])
+        d = "".join(f"M{a[0]:.1f},{a[1]:.1f}L{b[0]:.1f},{b[1]:.1f}"
+                    for a, b in zip(sil, sil[1:] + sil[:1]) if not (on.get(a, set()) & on.get(b, set())))
+        if d:
+            out.append(f"<path d='{d}' fill='none' stroke='{colour}' stroke-width='{width}' stroke-linecap='round'/>")
     return out
 
 
-def _joinery_svg(p: Part, cam, tf, offset, pale, others=()) -> list[str]:
+def _joinery_svg(p: Part, cam, tf, offset, pale, others=(), clips=()) -> list[str]:
     """Dowel holes, screw holes, pocket holes and recesses on the faces we can see."""
     from . import joinery
     out = []
     for kind, c, n, along, m in joinery.marks_world(p):
         if _dot(n, cam.e) >= -1e-6:               # the hole's mouth faces away from us
+            continue
+        if clips and not _inside(tuple(a + b for a, b in zip(c, offset)), clips):
             continue
         outside = tuple(c[i] - n[i] * 0.05 for i in range(3))
         if any(_contains(o, outside) for o in others):
@@ -203,7 +344,7 @@ def _contains(p: Part, q, tol=0.02) -> bool:
     return all(p.origin[i] - tol <= q[i] <= p.origin[i] + p.size[i] + tol for i in range(3))
 
 
-def _voids_svg(p: Part, cam, tf, offset, pale, others=()) -> list[str]:
+def _voids_svg(p: Part, cam, tf, offset, pale, others=(), clips=()) -> list[str]:
     """Draw cut-outs as cavities: the opening first, then the inside walls and floor that face the viewer."""
     la, wa, ta = p.axes
     L, W, T = p.size[la], p.size[wa], p.size[ta]
@@ -231,8 +372,9 @@ def _voids_svg(p: Part, cam, tf, offset, pale, others=()) -> list[str]:
                        or (abs(v0 - v1) < eps and (abs(v0 - vb[0]) < eps or abs(v0 - vb[1]) < eps)))
             faces_.append(([world(u0, v0, w0), world(u1, v1, w0), world(u1, v1, w1), world(u0, v0, w1)], on_edge))
         centre = tuple(sum(c) / len(c) for c in zip(*(q for f, _ in faces_ for q in f)))
-        if any(_contains(o, tuple(a - b for a, b in zip(centre, offset))) for o in others):
-            continue                               # another part sits in this cut
+        if clips:
+            faces_ = [([q for q, _ in poly], opening) for pts, opening in faces_
+                      for poly in [_clip(pts, clips)] if poly and _area(poly) > 1e-6]
         drawn_open, inner = [], []
         for pts, opening in faces_:
             n = _norm(_cross(_sub(pts[1], pts[0]), _sub(pts[2], pts[0])))
@@ -266,49 +408,137 @@ def _voids_svg(p: Part, cam, tf, offset, pale, others=()) -> list[str]:
 
 
 def draw_order(shown: list, cam: Camera) -> list:
-    """Back to front, for painting. Two parts whose boxes don't overlap have a plane between them, and
-    the one on the eye's side of it is in front; that holds however big or long they are, where comparing
-    centres does not (a long shelf's centre sits behind the side panel that hides its end). Parts that
-    overlap (laps, dados, tenons in slots) are ordered along the axis where they overlap least."""
+    """Back to front, for painting: [(part, offset, style, clips)].
+
+    Two parts whose boxes don't overlap have a plane between them, and the one on the eye's side of it
+    is in front; that holds however big or long they are, where comparing centres does not (a long
+    shelf's centre sits behind the side panel that hides its end). Parts that run into each other (a
+    rail in a notch, a boom through a slot, a pin through both) can't be put in one order: each is in
+    front in places. The one that sits more inside the other goes first, and then every piece of either
+    part that pokes out past the other's box on the eye's side is painted again, clipped to that side:
+    a plane separates that piece from the other part, so it is in front wherever they cross.
+    """
     e = cam.e
-    boxes = []
-    for p, o, _ in shown:
+
+    def box(p, o, clips=()):
         lo, hi = [], []
         for k in range(3):
             a, b = p.bounds(k)
             lo.append(a + o[k]); hi.append(b + o[k])
+        for k, sg, v, *_ in clips:
+            if sg > 0:
+                lo[k] = max(lo[k], v)
+            else:
+                hi[k] = min(hi[k], v)
         corners = [cam.project((x, y, z)) for x in (lo[0], hi[0]) for y in (lo[1], hi[1]) for z in (lo[2], hi[2])]
-        boxes.append((lo, hi, min(c[0] for c in corners), max(c[0] for c in corners),
-                      min(c[1] for c in corners), max(c[1] for c in corners)))
-    n = len(shown)
-    depth = [cam.depth(tuple((a + b) / 2 for a, b in zip(bx[0], bx[1]))) for bx in boxes]
-    behind = [set() for _ in range(n)]          # behind[j]: parts that must be drawn before j
-    for i in range(n):
-        li, hi_, x0, x1, y0, y1 = boxes[i]
-        for j in range(i + 1, n):
-            lj, hj, u0, u1, v0, v1 = boxes[j]
-            if x1 <= u0 or u1 <= x0 or y1 <= v0 or v1 <= y0:
-                continue                        # don't overlap on the page
-            gaps = [(max(lj[k] - hi_[k], li[k] - hj[k]), k) for k in range(3)]
-            g, k = max(gaps)
-            if g > -1e-6:                       # separated along k: j is past i if lj > hi
-                j_high = lj[k] - hi_[k] >= li[k] - hj[k]
-            else:                               # interpenetrating: least overlap, relative to size
-                k = min(range(3), key=lambda k: (min(hi_[k], hj[k]) - max(li[k], lj[k]))
-                        / max(min(hi_[k] - li[k], hj[k] - lj[k]), 1e-6))
-                j_high = (lj[k] + hj[k]) > (li[k] + hi_[k])
+        return (lo, hi, min(c[0] for c in corners), max(c[0] for c in corners),
+                min(c[1] for c in corners), max(c[1] for c in corners))
+
+    def on_page(bi, bj):
+        return not (bi[3] <= bj[2] or bj[3] <= bi[2] or bi[5] <= bj[4] or bj[5] <= bi[4])
+
+    def gap(bi, bj):
+        return max((max(bj[0][k] - bi[1][k], bi[0][k] - bj[1][k]), k) for k in range(3))
+
+    items = [(p, o, st, (), None) for p, o, st in shown]
+    boxes = [box(p, o) for p, o, _ in shown]
+    cuts = [_void_centres(p, o) for p, o, _ in shown]
+    root = list(range(len(shown)))
+    depth, vol = [], []
+
+    def measure(bx):
+        depth.append(cam.depth(tuple((a + b) / 2 for a, b in zip(bx[0], bx[1]))))
+        vol.append(max(1e-9, (bx[1][0] - bx[0][0]) * (bx[1][1] - bx[0][1]) * (bx[1][2] - bx[0][2])))
+    for bx in boxes:
+        measure(bx)
+
+    def sits_in(a, b):
+        """Is item a in one of item b's part's cut-outs? "hole" for a round one (a pin or dowel)."""
+        p, o, _, clips, _ = items[a]
+        for c, hole, opens in cuts[root[b]]:
+            if _contains(p, tuple(x - y for x, y in zip(c, o))) and _inside(c, clips, 0.02):
+                if hole or not any(_dot(n, e) > 1e-6 for n in opens):
+                    return "hidden"             # a pin in its hole, or a cut whose mouth faces away
+                return "cut"
+        return None
+
+    def j_in_front(i, j, sure=None):
+        """True / False, or None when it doesn't matter (they don't overlap on the page). `sure` collects
+        whether it was certain (a plane between them) rather than a guess."""
+        bi, bj = boxes[i], boxes[j]
+        if not on_page(bi, bj):
+            return None
+        g, k = gap(bi, bj)
+        if g > -1e-6:                           # separated along k: j is past i if lj > hi
             if abs(e[k]) < 1e-9:
+                return None
+            if sure is not None:
+                sure.append(True)
+            return (bj[0][k] - bi[1][k] >= bi[0][k] - bj[1][k]) == (e[k] > 0)
+        i, j = root[i], root[j]                 # pieces follow their parts, so the guesses agree
+        bi, bj = boxes[i], boxes[j]
+        # j in a cut in i (a slot, notch, dado) that opens toward us: i first, so j shows in the cut.
+        # A pin in a hole, or a part in a cut that opens away from us, is the other way round: it's
+        # hidden but for what sticks out, which is drawn again as pieces.
+        si, sj = sits_in(i, j), sits_in(j, i)
+        if sj or si:
+            return sj == "cut" or si == "hidden"
+        ov = 1.0                                # otherwise the one more inside the other goes first
+        for k in range(3):
+            ov *= min(bi[1][k], bj[1][k]) - max(bi[0][k], bj[0][k])
+        fi, fj = ov / vol[i], ov / vol[j]
+        return depth[j] > depth[i] if abs(fi - fj) < 1e-9 else fi > fj
+
+    # Pieces of the part drawn first that stick out past the other's box toward the eye.
+    seen = set()
+    for i in range(len(shown)):
+        for j in range(len(shown)):
+            if i == j or not on_page(boxes[i], boxes[j]) or gap(boxes[i], boxes[j])[0] > -1e-6:
                 continue
-            j_front = j_high == (e[k] > 0)
-            (behind[j] if j_front else behind[i]).add(i if j_front else j)
+            if not j_in_front(i, j):
+                continue                        # j goes first; its pieces are made when i, j swap
+            lo, hi = boxes[i][0], boxes[i][1]
+            for k in range(3):
+                if abs(e[k]) < 1e-9:
+                    continue
+                sg = 1 if e[k] > 0 else -1
+                v = boxes[j][1][k] if sg > 0 else boxes[j][0][k]
+                if sg * ((hi[k] if sg > 0 else lo[k]) - v) < 1e-3 or (i, k, sg, round(v, 6)) in seen:
+                    continue
+                seen.add((i, k, sg, round(v, 6)))
+                clips = ((k, sg, v, shown[j][0], shown[j][1]),)
+                bx = box(shown[i][0], shown[i][1], clips)
+                if on_page(bx, boxes[j]):
+                    items.append((*shown[i], clips, i))
+                    boxes.append(bx)
+                    root.append(i)
+                    measure(bx)
+    n = len(items)
+    behind = [set() for _ in range(n)]          # behind[j]: items that must be drawn before j
+    guessed = set()                             # (before, after) pairs that were only guesses
+    for i in range(n):
+        for j in range(i + 1, n):
+            if root[i] == root[j]:
+                if items[j][4] is not None and items[i][4] is None:
+                    behind[j].add(i)            # a piece goes over its own part
+                continue
+            sure = []
+            jf = j_in_front(i, j, sure)
+            if jf is not None:
+                a, b = (i, j) if jf else (j, i)
+                behind[b].add(a)
+                if not sure:
+                    guessed.add((a, b))
     order, done = [], set()
     while len(order) < n:
         ready = [k for k in range(n) if k not in done and behind[k] <= done]
-        if not ready:                           # a cycle (rotated parts' boxes): break it at the farthest
-            ready = [min((k for k in range(n) if k not in done), key=lambda k: depth[k])]
-        k = min(ready, key=lambda k: depth[k])
+        if not ready:                           # a loop: drop guesses before certainties, farthest first
+            rest = [k for k in range(n) if k not in done]
+            ready = [k for k in rest if all((a, k) in guessed for a in behind[k] - done)] or rest
+            ready = [min(ready, key=lambda k: depth[k])]
+        k = min(ready, key=lambda k: (depth[k], items[k][4] is not None))
         order.append(k); done.add(k)
-    return [shown[k] for k in order]
+    return [items[k][:4] for k in order]
 
 
 def picture(design: Design, old: list, new: list, letters: dict, *, explode=None, view="front",
@@ -337,9 +567,9 @@ def picture(design: Design, old: list, new: list, letters: dict, *, explode=None
     tf = lambda q: (ox + q[0] * s, oy + q[1] * s)
 
     body = []
-    for p, o, style in draw_order(shown, cam):
+    for p, o, style, clips in draw_order(shown, cam):
         settled = [q for q, oo, _ in shown if q is not p and oo == (0.0, 0.0, 0.0)] if o == (0.0, 0.0, 0.0) else []
-        body += _part_svg(p, cam, tf, o, style, settled, marks)
+        body += _part_svg(p, cam, tf, o, style, settled, marks, clips)
     if explode:
         for p in new:
             a, b = tf(cam.project(tuple(x + y for x, y in zip(p.center, off)))), tf(cam.project(p.center))
