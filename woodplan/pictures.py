@@ -246,15 +246,22 @@ def _voids_svg(p: Part, cam, tf, offset, pale, others=()) -> list[str]:
                 inner.append((cam.depth(mid), pts, tuple(-x for x in n)))
         if not drawn_open:
             continue                               # the cut is on a face we can't see
-        for pts in drawn_open:
-            poly = " ".join(f"{x:.1f},{y:.1f}" for x, y in (tf(cam.project(q)) for q in pts))
-            out.append(f"<polygon points='{poly}' fill='white' stroke='none'/>")
+        # The inside walls are seen only through the openings: clip them to those, or a deep cut's far
+        # walls spill past its mouth and read as a peg standing out of the board.
+        opens = [" ".join(f"{x:.1f},{y:.1f}" for x, y in (tf(cam.project(q)) for q in pts)) for pts in drawn_open]
+        cid = f"vc{next(_clip_ids)}"
+        out.append(f"<clipPath id='{cid}'>" + "".join(f"<polygon points='{o}'/>" for o in opens) + "</clipPath>")
+        out += [f"<polygon points='{o}' fill='white' stroke='none'/>" for o in opens]
+        out.append(f"<g clip-path='url(#{cid})'>")
         for _, pts, n in sorted(inner, key=lambda t: t[0]):
             k = 0.55 + 0.45 * max(0.0, _dot(n, lum))
             g = round((215 if pale else 150) + (35 if pale else 70) * k)
             poly = " ".join(f"{x:.1f},{y:.1f}" for x, y in (tf(cam.project(q)) for q in pts))
             out.append(f"<polygon points='{poly}' fill='rgb({g},{g},{g})' stroke='{'#bbb' if pale else '#222'}' "
                        f"stroke-width='{0.5 if pale else 0.7}' stroke-linejoin='round'/>")
+        out.append("</g>")
+        out += [f"<polygon points='{o}' fill='none' stroke='{'#bbb' if pale else '#222'}' stroke-width='{0.5 if pale else 0.7}' "
+                "stroke-linejoin='round'/>" for o in opens]
     return out
 
 
@@ -378,6 +385,7 @@ def picture(design: Design, old: list, new: list, letters: dict, *, explode=None
 
 
 _inset_ids = iter(range(10 ** 9))
+_clip_ids = iter(range(10 ** 9))
 
 
 def _zoom_inset(design, shown, cam, tf, scale, letters, view, w, h, kind_pref=True, size=150):
