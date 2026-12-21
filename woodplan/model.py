@@ -317,6 +317,7 @@ class Design:
     load_points: list = field(default_factory=list)   # (label, (x, y, z)): how hard a pull here tips it
     tools: list = field(default_factory=list)      # (tool, what it's used for, optional)
     phases: list = field(default_factory=list)     # (index of the first step, heading), see phase()
+    spares: list = field(default_factory=list)     # parts you make that aren't in the assembly, see spare()
     species: str | None = None    # main wood, used for finishing advice
     stain: str | None = None      # set by the CLI / output stage
     joints: list = field(default_factory=list)     # fasteners for the 3D view, from dowels(), pocket_screws() ...
@@ -337,6 +338,14 @@ class Design:
         """A tool the build needs. `optional` for one that helps but has a way round it."""
         self.tools.append((tool, use, optional))
 
+    def spare(self, *parts: Part) -> None:
+        """Parts made but not built in (the boom lamp's other wedges): in the cut list and inventory,
+        not in the 3D view, drawings, weight or checks. Place them anywhere; only their size matters."""
+        for p in parts:
+            if p.material not in self.materials:
+                raise KeyError(f"part {p.name!r} uses unknown material {p.material!r}")
+            self.spares.append(p)
+
     def phase(self, name: str) -> None:
         """Start a group of build steps under a heading ("Cut", "Joinery", "Assemble", "Finish")."""
         self.phases.append((len(self.steps), name))
@@ -350,7 +359,7 @@ class Design:
         """Parts named "Name" or "Name/tag"; the tag may use * wildcards ("Apron/front*")."""
         from fnmatch import fnmatchcase
         name, _, tag = ref.partition("/")
-        found = [p for p in self.parts if p.name == name and (not tag or fnmatchcase(p.tag, tag))]
+        found = [p for p in self.parts + self.spares if p.name == name and (not tag or fnmatchcase(p.tag, tag))]
         if not found:
             raise KeyError(f"no part {ref!r} in {self.title}")
         return found

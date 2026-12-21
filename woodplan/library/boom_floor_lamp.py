@@ -183,11 +183,14 @@ def build(footprint, pivot_low, height_adjust, height_step, setting, boom_angle,
 
     d.add(Part("Boom pin", (px - PIN_D / 2, py - (post + 0.75) / 2, zp - PIN_D / 2), (PIN_D, post + 0.75, PIN_D),
                "dowel", shape="cylinder", grain="y", group="boom"))
-    t0, t1 = wedge[boom_angle]
-    d.add(Part("Boom wedge", (px - post / 2, py - T / 2, zp - below), (post, T, t1), "1x3", shape="prism",
-               profile=[(0, 0), (post, 0), (post, t1), (0, t0)], grain="x", thick="y", group="boom",
-               notes=f"The {boom_angle:g} deg wedge; make the set ({wedge_list}, thin end to thick end) "
-                     "from a 1x3 offcut, a snug push fit in the slot."))
+    for w, (t0, t1) in wedge.items():           # the set: the one in use is built in, the rest are spares
+        part = Part(f"Wedge, {w:g} deg", (px - post / 2, py - T / 2, zp - below), (post, T, t1), "1x3", shape="prism",
+                    profile=[(0, 0), (post, 0), (post, t1), (0, t0)], grain="x", thick="y", group="boom",
+                    notes=("In the slot under the boom. " if w == boom_angle else "Spare: swap in to change the boom angle. ")
+                          + (f"{fmt_in(t0)} thick, flat." if w == 0 else f"{fmt_in(t0)} at the thin end, {fmt_in(t1)} at the thick end."))
+        (d.add if w == boom_angle else d.spare)(part)
+    in_use = f"Wedge, {boom_angle:g} deg"
+    wedge_names = [f"Wedge, {w:g} deg" for w in wedge]
     hz = sleeve_z + pin_u
     d.add(Part("Height pin", (px - PIN_D / 2, py - 2.25, hz - PIN_D / 2), (PIN_D, 4.5, PIN_D),
                "dowel", shape="cylinder", grain="y", group="post", notes="Round over and wax the ends."))
@@ -225,8 +228,8 @@ def build(footprint, pivot_low, height_adjust, height_step, setting, boom_angle,
     walls = ["Sleeve wall", "Sleeve wall, drilled"]
     d.explode_hint("Base deck", "Base band end", "up", gaps=0)  # the deck stays in the band; front and back come off
     d.explode_hint("Post", walls, "up")                       # lifts out of the sleeve
-    d.explode_hint("Boom wedge", "Post", "up")                # the wedge lifts out of the slot...
-    d.explode_hint("Boom", "Boom wedge", "up")                # ...and the boom off the wedge
+    d.explode_hint(in_use, "Post", "up")                # the wedge lifts out of the slot...
+    d.explode_hint("Boom", in_use, "up")                # ...and the boom off the wedge
     d.explode_hint("Boom", "Post", None)
     d.explode_hint("Boom pin", "Boom", "front")               # pins pull out sideways...
     d.explode_hint("Boom pin", "Post", None)                  # ...without holding the post to the boom
@@ -279,7 +282,7 @@ def build(footprint, pivot_low, height_adjust, height_step, setting, boom_angle,
            f"end to its thick end: {wedge_list}. Lay each out on the face of a 1x3 offcut, near the end, saw it out with "
            "a handsaw or bandsaw (the offcut is your handle; don't cut parts this small on the miter saw), sand to the "
            "line, and write the angle on it. It should push into the slot snugly, thick end toward the shade.",
-           focus=["Boom wedge"])
+           focus=wedge_names)
     d.step(f"**Drill the post.** On a drill press, drill the {n_holes} height holes and the boom-pin hole, all through "
            "the slot cheeks' direction. Set the boom in the slot on a wedge, clamp it, and drill its pin hole through the "
            "post holes so they line up.", focus=["Post", "Boom"])
@@ -307,7 +310,7 @@ def build(footprint, pivot_low, height_adjust, height_step, setting, boom_angle,
     d.step("**Hang the shade.** Feed the pendant cord through the strain relief in the boom tip, set the drop, and "
            "clip the cord along the boom to the tail, where it drops to the outlet. Slide the post into the sleeve, push "
            "the wedge into the slot, drop the boom in on it, pin it, set the height, add the shade and bulb.",
-           add=["Post", "Boom wedge", "Boom", "Boom pin", "Height pin", "Pendant cord", "Shade"], explode=(0, 0, 14),
+           add=["Post", in_use, "Boom", "Boom pin", "Height pin", "Pendant cord", "Shade"], explode=(0, 0, 14),
            hardware=[("Strain-relief bushing", 1), ("Cord clips", 4), ("LED bulb", 1), ("Felt pads", 4)])
 
     st = stability.analyze(d)

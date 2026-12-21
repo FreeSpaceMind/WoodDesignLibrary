@@ -152,6 +152,8 @@ to `--stain` at build time.
   steps and in plan.md, and each step that cuts joints lists its rows: a step with
   `zoom="mortise"` (or another kind) gets every mark of that kind, a marking-out step gets the
   marks on the parts it shows.
+- `design.spare(part, ...)` adds parts you make but don't build in (the boom lamp's spare wedges):
+  they are in the cut list, cutting diagrams and inventory, not the 3D view, drawings or weight.
 - `design.load("Shelf", 20, "books")` declares what a shelf carries (lb per running foot) for the
   sag check.
 - `design.add_tool(tool, use)` lists the tools needed (`optional=True` for one that helps but has a

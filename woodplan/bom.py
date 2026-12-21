@@ -39,7 +39,7 @@ def _key(p: Part) -> tuple:
 def cut_list(design: Design) -> list[CutItem]:
     """Group identical parts. Purchased items (e.g. a lamp shade) are left out."""
     items: dict[tuple, CutItem] = {}
-    for p in design.parts:
+    for p in design.parts + design.spares:
         if design.materials[p.material].kind == "purchased":
             continue
         k = _key(p)
