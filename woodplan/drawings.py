@@ -314,6 +314,7 @@ def _part_cell(svg: Svg, design: Design, c: CutItem, x0: float, y0: float, cw: f
 
     above = 0  # stacks dimension lines above the part so they don't overlap
     notch_labels = 0
+    pocket_labels = set()
     circle = lambda cx, cy, d: svg.add(f"<circle cx='{cx:.2f}' cy='{cy:.2f}' r='{max(d / 2 * s, 2):.2f}' "
                                        f"fill='white' stroke='{INK}'/>")
     for f in c.features:
@@ -412,6 +413,20 @@ def _part_cell(svg: Svg, design: Design, c: CutItem, x0: float, y0: float, cw: f
                 svg.text(px + u * s + max(f["d"] / 2 * s, 2) + 3, py + ph - v * s + 3, fmt_in(u), 8, color=DIM)
             svg.text(px + 2, py - 0.08 * DPI - 13 * above, f.get("label", f"{len(f['at'])}x {fmt_in(f['d'])} holes"), 9, color=DIM)
             above += 1
+        elif t == "pocket":
+            # Any outline cut to a depth from one face (a rabbet, a spline kerf), or through.
+            w0, w1 = f.get("w", (0, c.t))
+            through = w0 < 1e-6 and w1 > c.t - 1e-6
+            pts = " ".join(f"{px + u * s:.2f},{py + ph - v * s:.2f}" for u, v in f["pts"])
+            hidden = "" if w0 < 1e-6 or w1 > c.t - 1e-6 else " stroke-dasharray='3 2'"   # inside: hidden
+            svg.add(f"<polygon points='{pts}' fill='{'white' if through else 'none' if hidden else '#c9b79a'}' "
+                    f"stroke='{INK}' stroke-width='0.7'{hidden}/>")
+            label = f.get("label", "pocket")
+            if label not in pocket_labels:        # one line for the same cut at both ends
+                pocket_labels.add(label)
+                ly = py + ph + 0.42 * DPI + 12 * notch_labels   # under the length dimension
+                notch_labels += 1
+                svg.text(px + pw / 2, ly, label, 9, "middle", DIM)
         elif t == "rect_cutout":
             u, v, w, h = f["at"] + f["size"]
             svg.rect(px + u * s, py + ph - (v + h) * s, w * s, h * s, fill="white")

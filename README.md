@@ -133,6 +133,11 @@ to `--stain` at build time.
   with legs `dv` across the width and `dw` through the thickness comes off that corner the whole
   length. It shows in the pictures, the assembly views, the part drawing (dashed) and the 3D view.
 - Notches take `"lean": degrees` for walls that lean toward the far end; the part drawing shows the lean.
+- `{"type": "pocket", "pts": [(u, v), ...], "w": (from, to), "label": ...}` removes any outline over
+  a range of the thickness (default: all of it): a rabbet along a mitered piece, a spline kerf across a
+  corner, a mat's window. It is cut in the pictures and the 3D view; the part drawing shades it (dashed
+  if it is inside the board, white if it goes through) and labels it once under the part. The picture
+  frame builds its rabbets and kerfs this way, clipping each to the piece's mitered outline.
 - `Step(detail=((x, y, z), radius, "left"))` adds a round close-up of that spot to a step picture, for
   a cut too small or too angled to read at full size (the record stand's leaning stop notch). The
   point is in the piece's own coordinates, so use it with `as_built=True` or `add`; the optional

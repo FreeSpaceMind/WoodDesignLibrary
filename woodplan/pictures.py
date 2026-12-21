@@ -131,6 +131,8 @@ def voids(p: Part) -> list[tuple[list, float, float]]:
             out += [(_circle(u + i * f.get("pitch", 0), v, f["d"]), 0, T) for i in range(f.get("count", 1))]
         elif t == "holes":
             out += [(_circle(u, v, f["d"]), 0, T) for u, v in f["at"]]
+        elif t == "pocket":
+            out.append(([tuple(q) for q in f["pts"]], *f.get("w", (0, T))))
     return out
 
 
@@ -163,7 +165,7 @@ def _area(poly) -> float:
 
 def _void_centres(p: Part, offset) -> list:
     """Each cut-out's middle in world space, to tell which part sits in it: [(point, round hole,
-    [outward normals of its open sides])]."""
+    [outward normals of its open sides], its corners if it opens on a face, else None)]."""
     la, wa, ta = p.axes
     L, W, T = p.size[la], p.size[wa], p.size[ta]
     prof = p.profile or [(0, 0), (L, 0), (L, W), (0, W)]
@@ -185,12 +187,14 @@ def _void_centres(p: Part, offset) -> list:
         c = world(cu, cv, cw)
         d = lambda du, dv, dw: _norm(_sub(world(cu + du, cv + dv, cw + dw), c))
         opens = ([d(0, 0, -1)] if w0 < eps else []) + ([d(0, 0, 1)] if w1 > T - eps else [])
+        on_face = len(opens) == 1                # a lap, dado or rabbet: open on one face
         if not opens:                           # open only where it runs out of an edge (an end slot)
             us, vs = [u for u, _ in outline], [v for _, v in outline]
             opens = [n for n, edge in ((d(-1, 0, 0), min(us) < ub[0] + eps), (d(1, 0, 0), max(us) > ub[1] - eps),
                                        (d(0, -1, 0), min(vs) < vb[0] + eps), (d(0, 1, 0), max(vs) > vb[1] - eps))
                      if edge]
-        out.append((c, len(outline) > 8, opens))
+        corners = [world(u, v, w) for u, v in outline for w in (w0, w1)]
+        out.append((c, len(outline) > 8, opens, corners if on_face else None))
     return out
 
 
@@ -468,14 +472,48 @@ def draw_order(shown: list, cam: Camera) -> list:
     for bx in boxes:
         measure(bx)
 
-    def sits_in(a, b):
-        """Is item a in one of item b's part's cut-outs? "hole" for a round one (a pin or dowel)."""
+    def sits_in(a, b, filled=None):
+        """Is item a in one of item b's part's cut-outs? "hole" for a round one (a pin or dowel).
+        `filled` collects whether a fills that cut-out completely (a lap): then it's certain."""
         p, o, _, clips, _ = items[a]
-        for c, hole, opens in cuts[root[b]]:
+        for c, hole, opens, ends in cuts[root[b]]:
             if _contains(p, tuple(x - y for x, y in zip(c, o))) and _inside(c, clips, 0.02):
+                if filled is not None and ends and all(_contains(p, tuple(x - y for x, y in zip(q, o))) for q in ends):
+                    filled.append(True)
                 if hole or not any(_dot(n, e) > 1e-6 for n in opens):
                     return "hidden"             # a pin in its hole, or a cut whose mouth faces away
                 return "cut"
+        return None
+
+    hulls = {}
+
+    def hull(k):
+        """Part k's outline faces as planes, [(outward normal, offset)], and its corners (world, offset)."""
+        if k not in hulls:
+            q, o, _ = shown[k]
+            fs = [[tuple(x + y for x, y in zip(c, o)) for c in f] for f, _ in faces(q)]
+            pts = [c for f in fs for c in f]
+            mid = tuple(sum(c[n] for c in pts) / len(pts) for n in range(3))
+            planes = []
+            for f in fs if q.shape != "cylinder" else []:
+                nrm = _norm(_cross(_sub(f[1], f[0]), _sub(f[2], f[0])))
+                if _dot(nrm, _sub(f[0], mid)) < 0:
+                    nrm = tuple(-x for x in nrm)
+                planes.append((nrm, _dot(nrm, f[0])))
+            hulls[k] = (planes, pts)
+        return hulls[k]
+
+    def plane_between(i, j):
+        """True if a face of i or j has the other wholly beyond it and j is on the eye's side, False the
+        other way round, None if no face separates them. Sure, for convex parts that only touch (the
+        two halves of a miter), where their boxes overlap."""
+        for a, b, j_out in ((i, j, True), (j, i, False)):
+            for nrm, v in hull(a)[0]:
+                if all(_dot(nrm, c) >= v - 1e-6 for c in hull(b)[1]):
+                    t = _dot(nrm, e)
+                    if abs(t) < 1e-9:
+                        return None
+                    return (t > 0) == j_out
         return None
 
     def j_in_front(i, j, sure=None):
@@ -497,12 +535,20 @@ def draw_order(shown: list, cam: Camera) -> list:
                 sure.append(True)
             return (bj[0][k] - bi[1][k] >= bi[0][k] - bj[1][k]) == (e[k] > 0)
         i, j = root[i], root[j]                 # pieces follow their parts, so the guesses agree
+        sep = plane_between(i, j)               # two mitered pieces: the miter is the plane
+        if sep is not None:
+            if sure is not None:
+                sure.append(True)
+            return sep
         bi, bj = boxes[i], boxes[j]
         # j in a cut in i (a slot, notch, dado) that opens toward us: i first, so j shows in the cut.
         # A pin in a hole, or a part in a cut that opens away from us, is the other way round: it's
         # hidden but for what sticks out, which is drawn again as pieces.
-        si, sj = sits_in(i, j), sits_in(j, i)
+        full = []
+        si, sj = sits_in(i, j, full), sits_in(j, i, full)
         if sj or si:
+            if len(full) == 2 and sure is not None:   # each fills a cut in the other: a lap joint
+                sure.append(True)
             return sj == "cut" or si == "hidden"
         ov = 1.0                                # otherwise the one more inside the other goes first
         for k in range(3):
