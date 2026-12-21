@@ -16,6 +16,7 @@ PARAMS = {
     "glass_height": 10.0,
     "mat_opening": None,     # (w, h) of the window in a mat, or None for no mat
     "joint": "spline",       # "spline" (mitered, keyed with splines) or "half_lap"
+    "moulding": "standard",  # "standard" (full 1x2, or 1x3 from 16") or "thin" (1x2 ripped to 7/8", glass to 14")
     "rabbet_width": 0.375,   # how far the rabbet runs under the face: the lip that hides the glass edge
     "rabbet_depth": 0.375,   # room for glass, mat, picture and backing
     "species": "Walnut",
@@ -30,6 +31,10 @@ VARIANTS = {
     "16x20": ("16 x 20 (1x3 stock)", {"glass_width": 16.0, "glass_height": 20.0}),
     "lp": ("LP jacket, 12-1/2\" square", {"glass_width": 12.5, "glass_height": 12.5}),
     "half_lap": ("8 x 10, half-lapped white oak", {"joint": "half_lap", "species": "White oak"}),
+    "5x7_thin": ("5 x 7, thin (7/8\" face)", {"glass_width": 5.0, "glass_height": 7.0, "moulding": "thin"}),
+    "thin": ("8 x 10, thin (7/8\" face)", {"moulding": "thin"}),
+    "11x14_thin": ("11 x 14 thin, matted for an 8 x 10", {"glass_width": 11.0, "glass_height": 14.0,
+                                                          "mat_opening": (7.5, 9.5), "moulding": "thin"}),
 }
 
 T = 0.75
@@ -40,6 +45,8 @@ BACK_T = 0.125        # 1/8" hardboard
 KERF = 0.125          # a full-kerf table saw blade, and the splines to fill it
 GLASS_DENSITY = 0.09  # lb/in^3
 BOARDS = [("1x2", 1.5), ("1x3", 2.5)]
+THIN = 0.875          # face width of the thin moulding, ripped from a 1x2
+THIN_MAX = 14.0       # longest glass side for it: past that the narrow rails look and feel flimsy
 
 
 def _clip(poly, keep):
@@ -70,22 +77,31 @@ def _halves(rect):
     return [(-1, 0, -x0), (1, 0, x1), (0, -1, -z0), (0, 1, z1)]
 
 
-def build(glass_width, glass_height, mat_opening, joint, rabbet_width, rabbet_depth, species, spline_species):
+def build(glass_width, glass_height, mat_opening, joint, moulding, rabbet_width, rabbet_depth, species,
+          spline_species):
     sp, ks = wood(species), wood(spline_species)
     gw, gh = glass_width, glass_height
     if not 3 <= min(gw, gh) and max(gw, gh) <= 24:
         raise ValueError("glass 3\" to 24\" a side: past 24\" use wider, deeper moulding than a 1x3")
     if joint not in ("spline", "half_lap"):
         raise ValueError("joint is \"spline\" or \"half_lap\"")
+    if moulding not in ("standard", "thin"):
+        raise ValueError("moulding is \"standard\" or \"thin\"")
+    thin = moulding == "thin"
+    if thin and max(gw, gh) > THIN_MAX:
+        raise ValueError(f"thin moulding suits glass up to {fmt_in(THIN_MAX)} a side; use the standard moulding past that")
     if not 0.25 <= rabbet_width <= 0.5:
         raise ValueError("rabbet width 1/4\" to 1/2\"")
+    if thin and rabbet_width > THIN - 0.5 + 1e-6:
+        raise ValueError(f"rabbet width at most {fmt_in(THIN - 0.5)} on thin moulding, to leave 1/2\" of wood behind it")
     stack = GLASS_T + (MAT_T if mat_opening else 0) + 0.02 + BACK_T   # 0.02: the picture itself
     if not stack + 0.03 <= rabbet_depth <= T / 2 + 1e-6:
         raise ValueError(f"rabbet depth {fmt_in(stack + 0.03, 32)} (glass, mat, picture, backing) to {fmt_in(T / 2)} "
                          "(leave half the stock in front)")
     if mat_opening and not (mat_opening[0] <= gw - 2 and mat_opening[1] <= gh - 2):
         raise ValueError("the mat window should leave at least a 1\" border all round")
-    key, W = BOARDS[0] if max(gw, gh) < 16 else BOARDS[1]
+    key, board_w = BOARDS[0] if max(gw, gh) < 16 else BOARDS[1]
+    W = THIN if thin else board_w                     # face width of the moulding
     rw, rd = rabbet_width, rabbet_depth
     RW, RH = gw + 2 * GAP, gh + 2 * GAP              # the hole in the back, where the glass drops in
     OW, OH = RW - 2 * rw + 2 * W, RH - 2 * rw + 2 * W   # outside
@@ -95,7 +111,8 @@ def build(glass_width, glass_height, mat_opening, joint, rabbet_width, rabbet_de
 
     d = Design(
         title="Picture Frame",
-        description=(f"{sp.name} frame for {fmt_in(gw)} x {fmt_in(gh)} glass"
+        description=(f"{sp.name} frame" + (f", thin {fmt_in(W)} moulding," if thin else "")
+                     + f" for {fmt_in(gw)} x {fmt_in(gh)} glass"
                      + (f", matted to a {fmt_in(mat_opening[0])} x {fmt_in(mat_opening[1])} window" if mat_opening else "")
                      + ". " + ("Half-lapped corners." if lap else
                                f"Mitered corners keyed with {ks.name.lower()} splines.")
@@ -104,10 +121,10 @@ def build(glass_width, glass_height, mat_opening, joint, rabbet_width, rabbet_de
         params=dict(glass=f"{fmt_in(gw)} x {fmt_in(gh)}", outside=f"{fmt_in(OW)} x {fmt_in(OH)}",
                     opening=f"{fmt_in(sight[0])} x {fmt_in(sight[1])} through the front",
                     mat=f"{fmt_in(mat_opening[0])} x {fmt_in(mat_opening[1])} window" if mat_opening else "none",
-                    stock=f"{key} {sp.name}", joint="half laps" if lap else f"miters, {ks.name.lower()} splines",
+                    stock=f"{key} {sp.name}" + (f", ripped to {fmt_in(W)}" if thin else ""), joint="half laps" if lap else f"miters, {ks.name.lower()} splines",
                     rabbet=f"{fmt_in(rw)} wide x {fmt_in(rd)} deep"),
     )
-    d.add_material(Material(key, f"{key} {sp.name} S4S", "board", T, W, lengths=(48, 72, 96),
+    d.add_material(Material(key, f"{key} {sp.name} S4S", "board", T, board_w, lengths=(48, 72, 96),
                             color=sp.color, density=sp.density))
 
     # The frame stands in the X-Z plane, front face at y = 0, the rabbet in the back (y = T).
@@ -247,7 +264,10 @@ def build(glass_width, glass_height, mat_opening, joint, rabbet_width, rabbet_de
     frame = ["Rail/bottom", "Rail/top", "Stile/left", "Stile/right"]
     d.phase("Prepare and cut")
     d.step(f"**Pick straight stock.** A frame shows every twist: sight down the {key}s and use the straightest "
-           f"length. The four pieces need {fmt_in(2 * OW + 2 * OH)}; buy a foot more so you can cut a test corner first.", picture=False)
+           f"length. The four pieces need {fmt_in(2 * OW + 2 * OH)}; buy a foot more so you can cut a test corner first."
+           + (f" Rip it to {fmt_in(W)} wide on the table saw (use a push stick: it's a narrow rip) and plane or "
+              "sand the sawn edge; that edge goes inside, where the rabbet takes most of it." if thin else ""),
+           picture=False)
     if not lap:
         d.step(f"**Cut the rabbet along the whole board first,** while it's long and easy to hold: "
                f"{fmt_in(rw)} in from one edge and {fmt_in(rd)} deep, on the back face. Two passes on a router table "
@@ -318,8 +338,11 @@ def build(glass_width, glass_height, mat_opening, joint, rabbet_width, rabbet_de
         "what you have.",
         "Splines are what hold a mitered frame together: a glued miter alone is end grain to end grain and "
         "breaks with a knock. Half laps need no splines and are stronger, but the end grain shows on the edges.",
-        "Stock of " + ("1x3 for 16 x 20 and up, so the moulding looks in proportion and stays stiff." if key == "1x3"
-                       else "1x2 suits frames up to about 14\"; the 16 x 20 variant switches to 1x3."),
+        (f"Thin moulding: a 1x2 ripped to {fmt_in(W)}, for a lighter, gallery look. It suits glass up to "
+         f"{fmt_in(THIN_MAX)}; handle the glued frame gently until the splines are in." if thin else
+         "Stock of " + ("1x3 for 16 x 20 and up, so the moulding looks in proportion and stays stiff." if key == "1x3"
+                        else "1x2 suits frames up to about 14\"; the 16 x 20 variant switches to 1x3; the thin "
+                             "variants rip it to 7/8\".")),
     ]
     return d
 
