@@ -104,7 +104,7 @@ to `--stain` at build time.
   `rect_cutout`, `end_slot`, and `open_ends` (an open tube, for shades). A `slot` (round-ended)
   is also cut through a prism in the 3D model and drawn on the assembly views.
 - Materials are `board` (bought by length, packed onto boards), `sheet` (plywood) or
-  `purchased` (left out of the cut list). Give wood a `density` and purchased items a `weight`
+  `purchased` (left out of the cut list), or `prop` (see props below). Give wood a `density` and purchased items a `weight`
   so the stability check can count them.
 - `woodplan.finishes` has wood species (density, colour, whether stain blotches) and stains.
   Set `design.species`; the stain comes from `--stain` and can be changed live in the 3D tab.
@@ -138,6 +138,12 @@ to `--stain` at build time.
   corner, a mat's window. It is cut in the pictures and the 3D view; the part drawing shades it (dashed
   if it is inside the board, white if it goes through) and labels it once under the part. The picture
   frame builds its rabbets and kerfs this way, clipping each to the piece's mitered outline.
+- Props show how a jig is used: `design.prop(Part(...), ...)` adds things that aren't built, such as
+  the frame riding in the spline jig, the saw's rip fence, or the workpiece and hand plane on the
+  shooting board. Give them a material with `kind="prop"`. They appear in the thumbnail, in the 3D
+  view (labelled "not part of this build", in their own group so they can be hidden) and in steps
+  marked `Step(props=True)`, which draw the jig pale and the props bold with name callouts. They
+  never reach the cut list, BOM, drawings or stability check.
 - `Step(detail=((x, y, z), radius, "left"))` adds a round close-up of that spot to a step picture, for
   a cut too small or too angled to read at full size (the record stand's leaning stop notch). The
   point is in the piece's own coordinates, so use it with `as_built=True` or `add`; the optional

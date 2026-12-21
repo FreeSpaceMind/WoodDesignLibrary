@@ -71,6 +71,25 @@ def build(arm_length, plate_height, frame_thickness, kerf, species):
     )
     d.height_marks = [(PH, "top of plate"), (rise, "top of arms")]
 
+    # In use: an 8 x 10 picture frame (1x2, mitered) standing corner-down in the V, face against the
+    # plate, and the saw's rip fence behind. Turned 45 deg about the corner in the V.
+    fw = wood("Walnut")
+    d.add_material(Material("frame", "Your picture frame", "prop", color=fw.color, density=fw.density))
+    d.add_material(Material("fence", "Table saw rip fence", "prop", color="#c9ccd0"))
+    OW, OH, W, Tf = 10.375, 12.375, 1.5, frame_thickness
+    tilt = dict(thick="y", shape="prism", rotate=[("y", -45)], pivot=(xc, Tf / 2, 0), group="in use")
+    d.prop(
+        Part("Frame", (xc, 0, 0), (OW, Tf, W), "frame", tag="bottom", grain="x",
+             profile=[(0, 0), (OW, 0), (OW - W, W), (W, W)], **tilt),
+        Part("Frame", (xc, 0, OH - W), (OW, Tf, W), "frame", tag="top", grain="x",
+             profile=[(W, 0), (OW - W, 0), (OW, W), (0, W)], **tilt),
+        Part("Frame", (xc, 0, 0), (W, Tf, OH), "frame", tag="left", grain="z",
+             profile=[(0, 0), (W, W), (OH - W, W), (OH, 0)], **tilt),
+        Part("Frame", (xc + OW - W, 0, 0), (W, Tf, OH), "frame", tag="right", grain="z",
+             profile=[(0, W), (W, 0), (OH - W, 0), (OH, W)], **tilt),
+        Part("Rip fence", (-4, 2 * T, 0), (PL + 8, 2.5, 2.75), "fence", grain="x", group="in use"),
+    )
+
     d.add_hardware("#8 x 1-1/4\" flat-head wood screws", 8, "Through the plate into the arms and handle, countersunk")
     d.add_hardware("Wood glue (PVA)", 1)
     d.add_hardware("Paste wax", 1, "On the plate's back and bottom edge so it slides")
@@ -111,7 +130,7 @@ def build(arm_length, plate_height, frame_thickness, kerf, species):
            "the piece and cutting again. If the two cuts don't line up, nudge the fence half the difference. "
            "Then sit each corner of the frame in the V, face against the plate, hold frame and plate together "
            "above the arms, and push the jig through, past the blade, before you lift the frame out.",
-           picture=False)
+           props=True)
     d.notes = [
         "The first cut kerfs the bottom of the V. That kerf is now your zero: line the frame's corner up over it.",
         "Frames of a different thickness only change the fence setting (the frame_thickness parameter).",

@@ -268,6 +268,8 @@ def _tags(d: Design) -> dict:
 def _figure(m) -> str:
     """Which grain pattern the 3D view draws for a material."""
     t = m.description.lower()
+    if m.kind == "prop" and any(k in t for k in ("iron", "steel")):
+        return "steel"
     if m.kind == "purchased":
         return "steel" if any(k in t for k in ("steel", "nut", "rod", "plate")) else ""
     fig = ("oak" if "oak" in t or "ash" in t else "walnut" if "walnut" in t or "cherry" in t
@@ -335,12 +337,13 @@ def design_payload(design_id: str, p: Plan) -> dict:
     letters = {id(inst): c.letter for c in p.items for inst in c.instances}
     parts = []
     offsets = explode.offsets(d)
-    for part, off in zip(d.parts, offsets):
+    for part, off in zip(d.parts + d.props, offsets + [(0.0, 0.0, 0.0)] * len(d.props)):
         m = d.materials[part.material]
         t, w, l = part.dims
         dims = f"Ø {fmt_in(t)} x {fmt_in(l)}" if part.shape == "cylinder" else f"{fmt_in(t)} x {fmt_in(w)} x {fmt_in(l)}"
         parts.append({
-            "label": part.name + (f" ({part.tag})" if part.tag else ""), "letter": letters.get(id(part), ""),
+            "label": part.name + (f" ({part.tag})" if part.tag else "") + (" (not part of this build)" if m.kind == "prop" else ""),
+            "letter": letters.get(id(part), ""),
             "dims": dims, "material": m.description,
             "size": part.size, "matrix": part.matrix4(), "shape": part.shape, "axis": part.length_axis,
             "open": any(f.get("type") == "open_ends" for f in part.features),
@@ -366,7 +369,7 @@ def design_payload(design_id: str, p: Plan) -> dict:
         "stain": finishes.stain(d.stain).name,
         "thumb": pictures.thumbnail(d),
         "tags": _tags(d),
-        "groups": sorted({x.group for x in d.parts}),
+        "groups": sorted({x.group for x in d.parts + d.props}),
         "model": {"parts": parts, "joints": [j for j in d.joints if j["kind"] != "glue"],
                   "gaps": explode.gaps(d)},
         "bom": f"<p>{_inline(d.description)}</p>" + _bom_html(p),

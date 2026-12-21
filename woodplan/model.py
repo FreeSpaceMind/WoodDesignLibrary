@@ -106,7 +106,8 @@ def stadium(a: tuple, b: tuple, d: float, n: int = 10) -> list:
 class Material:
     key: str
     description: str
-    kind: str = "board"          # "board" (bought by length), "sheet" (plywood) or "purchased"
+    kind: str = "board"          # "board" (bought by length), "sheet" (plywood), "purchased", or "prop"
+                                 # (something shown with the piece but not part of it, see Design.prop)
     thickness: float = 0.75      # actual thickness of the stock (diameter, for dowels)
     width: float | None = None   # actual width of board stock
     lengths: tuple = (96,)       # board lengths you can buy
@@ -324,6 +325,8 @@ class Step:
     * `detail`: ((x, y, z), radius[, view]) in the piece's own coordinates (so use it with `as_built` or
       `add`): a round close-up of that spot, for a cut too small to read in the whole picture. The view
       may be "left" (nearly side-on) to show an angle squarely.
+    * `props`: show the piece in use: the design's props (see Design.prop) drawn bold and named,
+      the piece itself pale.
     * `picture`: False for a text-only step.
     """
     text: str
@@ -338,6 +341,7 @@ class Step:
     zoom: str | bool | None = None  # close-up of small holes: None = auto on focus steps, False = never,
                                     # or "pocket" / "bore" / "recess" to pick which holes to show
     detail: tuple | None = None  # ((x, y, z), radius[, view]): a round close-up of that spot, e.g. an angled cut
+    props: bool = False      # show the piece in use, with the design's props
 
     def __str__(self):
         return self.text
@@ -358,6 +362,7 @@ class Design:
     tools: list = field(default_factory=list)      # (tool, what it's used for, optional)
     phases: list = field(default_factory=list)     # (index of the first step, heading), see phase()
     spares: list = field(default_factory=list)     # parts you make that aren't in the assembly, see spare()
+    props: list = field(default_factory=list)      # shown with the piece in use, not part of it, see prop()
     species: str | None = None    # main wood, used for finishing advice
     stain: str | None = None      # set by the CLI / output stage
     joints: list = field(default_factory=list)     # fasteners for the 3D view, from dowels(), pocket_screws() ...
@@ -385,6 +390,16 @@ class Design:
             if p.material not in self.materials:
                 raise KeyError(f"part {p.name!r} uses unknown material {p.material!r}")
             self.spares.append(p)
+
+    def prop(self, *parts: Part) -> None:
+        """Things shown with the piece to say how it's used (a frame in a jig, a plane on a shooting
+        board): in the preview picture, the 3D view (their own group) and steps with `props=True`, never
+        in the cut list, shopping list, drawings, weight, size or checks. Give them a material of kind
+        "prop" for their colour."""
+        for p in parts:
+            if p.material not in self.materials:
+                raise KeyError(f"part {p.name!r} uses unknown material {p.material!r}")
+            self.props.append(p)
 
     def phase(self, name: str) -> None:
         """Start a group of build steps under a heading ("Cut", "Joinery", "Assemble", "Finish")."""

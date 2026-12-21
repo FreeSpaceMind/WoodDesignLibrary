@@ -629,6 +629,32 @@ def draw_order(shown: list, cam: Camera) -> list:
     return [items[k][:4] for k in order]
 
 
+def _anchor(p, off, cam, tf, order):
+    """Where a callout touches part `p`: its centre, unless parts drawn over it hide that, then the
+    nearest point of the part (pulled in from its corners) that is still in view."""
+    from .stability import hull, _inside_dist
+    over, after = [], False
+    for q, o, _, _ in order:
+        if q is p:
+            after = True
+        elif after:
+            hl = hull([tf(cam.project(tuple(a + b for a, b in zip(r, o)))) for r in q.points(12)])
+            if len(hl) >= 3:
+                over.append(hl)
+    hidden = lambda pt: any(all(_inside_dist(pt, hl[i - 1], hl[i]) > 1 for i in range(len(hl))) for hl in over)
+    at = lambda r: tf(cam.project(tuple(a + b for a, b in zip(r, off))))
+    c = at(p.center)
+    if not hidden(c):
+        return c
+    for k in (0.25, 0.5, 0.75):
+        pts = sorted((at(tuple(ci + (ri - ci) * k for ci, ri in zip(p.center, r))) for r in p.points(12)),
+                     key=lambda pt: math.hypot(pt[0] - c[0], pt[1] - c[1]))
+        for pt in pts:
+            if not hidden(pt):
+                return pt
+    return c
+
+
 def picture(design: Design, old: list, new: list, letters: dict, *, explode=None, view="front",
             w: int = 460, h: int = 330, labels: bool = True, window=None, zoom=None, marks: bool = True,
             detail=None,
@@ -655,8 +681,8 @@ def picture(design: Design, old: list, new: list, letters: dict, *, explode=None
     oy = (h - (y1 - y0) * s) / 2 - y0 * s
     tf = lambda q: (ox + q[0] * s, oy + q[1] * s)
 
-    body = []
-    for p, o, style, clips in draw_order(shown, cam):
+    body, order = [], draw_order(shown, cam)
+    for p, o, style, clips in order:
         settled = [q for q, oo, _ in shown if q is not p and oo == (0.0, 0.0, 0.0)] if o == (0.0, 0.0, 0.0) else []
         body += _part_svg(p, cam, tf, o, style, settled, marks, clips)
     if explode:
@@ -673,7 +699,7 @@ def picture(design: Design, old: list, new: list, letters: dict, *, explode=None
         if label in seen:
             continue
         seen.add(label)
-        ax, ay = tf(cam.project(tuple(a + b for a, b in zip(p.center, off))))
+        ax, ay = _anchor(p, off, cam, tf, order)
         dx, dy = ax - cx, ay - cy
         d = math.hypot(dx, dy) or 1.0
         bx, by = ax + dx / d * 34, ay + dy / d * 34
@@ -812,6 +838,8 @@ def step_parts(design: Design, steps: list) -> list[tuple[list, list, list]]:
 def step_picture(design: Design, st: Step, old: list, add: list, focus: list, letters: dict) -> str | None:
     if not isinstance(st, Step) or not st.picture:
         return None
+    if st.props:
+        return picture(design, design.parts, design.props, letters, view=st.view, marks=False, detail=st.detail)
     if focus:
         letters = dict(letters)   # laid_out adds the copies' letters; keep them out of the caller's map
         shown = focus if st.as_built else laid_out(focus, letters, st.zoom if st.marks else False)
@@ -901,8 +929,8 @@ def hardware_icon(desc: str) -> str:
 def thumbnail(design: Design, w: int = 240) -> str:
     """The finished piece from the front left, for library cards: as tall as the piece needs, within limits."""
     cam = Camera("front")
-    pts = [cam.project(q) for p in design.parts for q in p.points(12)]
+    pts = [cam.project(q) for p in design.parts + design.props for q in p.points(12)]
     pw = max(x for x, _ in pts) - min(x for x, _ in pts)
     ph = max(y for _, y in pts) - min(y for _, y in pts)
     h = int(min(max(w * ph / max(pw, 1e-6), w * 0.6), w * 1.5))
-    return picture(design, [], design.parts, {}, w=w, h=h, labels=False, marks=False, margin=8)
+    return picture(design, [], design.parts + design.props, {}, w=w, h=h, labels=False, marks=False, margin=8)

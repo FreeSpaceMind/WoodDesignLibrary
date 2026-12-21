@@ -68,6 +68,28 @@ def build(length, bed_width, runway, species):
     )
     d.height_marks = [(2 * T, "bed")]
 
+    # In use: a frame rail (1x2, 10" long) against the 45 deg fence, its end at the shooting edge, and a
+    # jack plane on its side on the runway, sole against the bed's edge, part way through a stroke.
+    fw = wood("Walnut")
+    d.add_material(Material("work", "Your workpiece", "prop", color=fw.color, density=fw.density))
+    d.add_material(Material("plane", "Hand plane, cast iron", "prop", color="#4a5560"))
+    d.add_material(Material("tote", "Plane handle", "prop", color="#8a4b2b"))
+    r, wl, ww = 2 ** -0.5, 10.0, 1.5                 # rail: along the fence face from the shooting edge
+    corners = [(B, y45 - ww / r), (B, y45), (B - wl * r, y45 + wl * r), (B - (wl + ww) * r, y45 + (wl - ww) * r)]
+    x0, y0 = min(x for x, _ in corners), min(y for _, y in corners)
+    pw, ph = 2.25, 2.375                             # plane body: height lies along x, sole width along z
+    py0 = 1.0
+    d.prop(
+        Part("Workpiece", (x0, y0, 2 * T), (B - x0, max(y for _, y in corners) - y0, T), "work", grain="x",
+             thick="z", shape="prism", profile=[(x - x0, y - y0) for x, y in corners], group="in use"),
+        Part("Hand plane", (B, py0, T), (pw, 14, ph), "plane", grain="y", group="in use",
+             notes="On its side: sole against the bed's edge"),
+        Part("Hand plane", (B + pw, py0 + 1, T + 0.6), (1.75, 3.25, 0.75), "tote", tag="tote", grain="y",
+             group="in use"),
+        Part("Hand plane", (B + pw, py0 + 11.2, T + ph / 2 - 0.8), (1.5, 1.6, 1.6), "tote", tag="knob",
+             grain="x", shape="cylinder", group="in use"),
+    )
+
     d.add_hardware("#8 x 1-1/4\" flat-head wood screws", 14, "Bed to base 6, cleat 3, fences 5")
     d.add_hardware("Wood glue (PVA)", 1, "Bed to base and cleat only; the fences are screwed so they can be trued")
     d.add_hardware("Paste wax", 1, "On the runway and the plane's side")
@@ -111,7 +133,7 @@ def build(length, bed_width, runway, species):
            picture=False, hardware=[("Paste wax", 1)])
     d.step("**To shoot:** plane on its side on the runway, sole against the bed's edge, blade set fine. Hold the "
            "work against the fence with its end just past the edge, push the plane along with your right hand "
-           "and stop when it stops cutting. Flip the work face-down for the opposite miter.", picture=False)
+           "and stop when it stops cutting. Flip the work face-down for the opposite miter.", props=True)
     d.notes = [
         "A miter that's off by half a degree leaves a gap you can see on every corner of a frame. The shooting "
         "board fixes that after the saw: take the same few strokes off each piece of a pair so they stay equal.",
