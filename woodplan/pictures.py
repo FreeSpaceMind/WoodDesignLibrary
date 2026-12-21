@@ -529,11 +529,15 @@ def draw_order(shown: list, cam: Camera) -> list:
                 return front
         g, k = gap(bi, bj)
         if g > -1e-6:                           # separated along k: j is past i if lj > hi
-            if abs(e[k]) < 1e-9:
+            # Every axis they're apart along gives an answer; if two disagree, each is in front of the
+            # other wherever they overlap on the page, so they don't (a handle above one arm, behind it).
+            says = {(bj[0][n] - bi[1][n] >= bi[0][n] - bj[1][n]) == (e[n] > 0)
+                    for n in range(3) if abs(e[n]) > 1e-9 and max(bj[0][n] - bi[1][n], bi[0][n] - bj[1][n]) > -1e-6}
+            if len(says) != 1:
                 return None
             if sure is not None:
                 sure.append(True)
-            return (bj[0][k] - bi[1][k] >= bi[0][k] - bj[1][k]) == (e[k] > 0)
+            return says.pop()
         i, j = root[i], root[j]                 # pieces follow their parts, so the guesses agree
         sep = plane_between(i, j)               # two mitered pieces: the miter is the plane
         if sep is not None:

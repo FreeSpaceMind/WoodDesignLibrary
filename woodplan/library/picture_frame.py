@@ -236,8 +236,10 @@ def build(glass_width, glass_height, mat_opening, joint, rabbet_width, rabbet_de
         d.add_tool("Router table with a straight bit, or a table saw", "The rabbet, along the whole board before mitering")
         d.add_tool("Miter saw with a stop block (or a miter sled)", "45 deg miters; check the angle on scrap first")
         d.add_tool("Band clamp (strap clamp) with corner blocks", "Glue-up: pulls all four miters at once")
-        d.add_tool("Table saw with a spline jig: a cradle that holds the frame corner-down at 45 deg",
+        d.add_tool("Table saw with a spline jig (the Spline Jig in this library)",
                    "Spline kerfs; or cut them with a fine handsaw to a line")
+        d.add_tool("Shooting board with a 45 deg fence (the Shooting Board in this library) and a hand plane",
+                   "Truing miters that don't quite close", optional=True)
         d.add_tool("Flush-cut saw", "Trimming the splines")
     d.add_tool("Random orbit sander or sanding block, 120 to 220", "Sanding")
     d.add_tool("Framing point driver", "Driving the points; a flat screwdriver pushes them in too", optional=True)
@@ -259,7 +261,7 @@ def build(glass_width, glass_height, mat_opening, joint, rabbet_width, rabbet_de
                focus=frame, marks=False)
         d.phase("Glue up")
         d.step("**Dry-fit with the band clamp.** Every miter should close with no gap on the face. If one won't, "
-               "a pass on a sanding board or a shooting board fixes small errors; take it off the longer pair.",
+               "a few strokes on the shooting board fix small errors; take them off the longer pair.",
                picture=False)
         d.step("**Glue the corners.** Size the end grain with a thin coat of glue, wait a minute, then glue again, "
                "pull the band clamp tight and check that the diagonals match. Wipe the squeeze-out with a damp rag, "
@@ -267,7 +269,7 @@ def build(glass_width, glass_height, mat_opening, joint, rabbet_width, rabbet_de
                add=frame, explode=(0, 0, 0), hardware=[("Wood glue", 1)])
         d.phase("Splines")
         d.step(f"**Cut the spline kerfs.** Set the blade {fmt_in(a / math.sqrt(2))} high and the fence so the kerf is "
-               f"centred on the thickness. Stand the frame corner-down in the jig and push it through at each corner. "
+               f"centred on the thickness. Stand the frame corner-down in the spline jig and push it through at each corner. "
                "The kerf stays well clear of the rabbet.",
                focus=frame, as_built=True, detail=((0, T / 2, a / 2), 0.8))
         d.step(f"**Glue in the splines,** grain along the long edge so it runs across the joint. Cut the triangles a "
