@@ -16,6 +16,10 @@ Conventions
   outline stays convex). A `{"type": "radius"}` feature labels the radius on the part drawing.
 * A `{"type": "slot"}` feature (round-ended, drilled at each end and sawn between) is also cut
   out of a prism's 3D geometry and drawn on the assembly views.
+* A `{"type": "bevel", "corner": (v side, w side), "dv": ..., "dw": ...}` feature planes a long
+  edge of a board at an angle: it takes the triangle with legs `dv` (across the width) and `dw`
+  (through the thickness) off the corner at v = 0 or W (side 0 or 1) and w = 0 or T, the whole
+  length. It shows in the pictures, the drawings and the 3D view (the record stand's back stop).
 * Notches, holes and slots are `features` in the part's own face coordinates
   (u = along length, v = across width). They show on part drawings but are not cut out
   of the 3D geometry.
@@ -200,9 +204,41 @@ class Part:
     def center(self) -> tuple:
         return self.to_world(self.local_center)
 
+    def section(self) -> list | None:
+        """A bevelled board's cross-section [(v, w)], counter-clockwise; None for a plain one."""
+        bevels = [f for f in self.features if f.get("type") == "bevel"]
+        if self.shape != "box" or not bevels:
+            return None
+        _, wa, ta = self.axes
+        W, T = self.size[wa], self.size[ta]
+        out = []
+        for cv, cw in ((0, 0), (1, 0), (1, 1), (0, 1)):      # corners, counter-clockwise
+            b = next((f for f in bevels if tuple(f["corner"]) == (cv, cw)), None)
+            v, w = cv * W, cw * T
+            if not b:
+                out.append((v, w))
+                continue
+            sv, sw = (1 if cv == 0 else -1), (1 if cw == 0 else -1)
+            pv, pw = (v + sv * b["dv"], w), (v, w + sw * b["dw"])
+            out += [pw, pv] if (cv, cw) in ((0, 0), (1, 1)) else [pv, pw]
+        close = lambda a, b: abs(a[0] - b[0]) < 1e-9 and abs(a[1] - b[1]) < 1e-9
+        return [q for i, q in enumerate(out) if not close(q, out[i - 1])]   # a full-thickness bevel meets a corner
+
     def points(self, segments: int = 24) -> list[tuple]:
         """Outline points in world space: box corners, or the rims of a cylinder."""
         c, s = self.local_center, self.size
+        sec = self.section()
+        if sec:
+            la, wa, ta = self.axes
+            pts = []
+            for v, w in sec:
+                for u in (0, s[la]):
+                    p = list(self.origin)
+                    p[la] += u
+                    p[wa] += v
+                    p[ta] += w
+                    pts.append(self.to_world(tuple(p)))
+            return pts
         if self.shape == "prism":
             la, wa, ta = self.axes
             pts = []

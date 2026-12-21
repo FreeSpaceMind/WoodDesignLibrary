@@ -59,6 +59,19 @@ def faces(p: Part) -> list[tuple[list, bool]]:
         out += [([rings[0][k], rings[0][(k + 1) % n], rings[1][(k + 1) % n], rings[1][k]], True) for k in range(n)]
         return out
     la, wa, ta = p.axes
+    sec = p.section()
+    if sec:                                     # a bevelled board: its cross-section run along the length
+        def at(u, v, w):
+            q = list(p.origin)
+            q[la] += u
+            q[wa] += v
+            q[ta] += w
+            return p.to_world(tuple(q))
+        ends = [[at(u, v, w) for v, w in sec] for u in (0, p.size[la])]
+        m = len(sec)
+        out += [(ends[0], False), (ends[1], False)]
+        out += [([ends[0][i], ends[0][(i + 1) % m], ends[1][(i + 1) % m], ends[1][i]], False) for i in range(m)]
+        return out
     prof = p.profile or [(0, 0), (p.size[la], 0), (p.size[la], p.size[wa]), (0, p.size[wa])]
 
     def pt(u, v, w):

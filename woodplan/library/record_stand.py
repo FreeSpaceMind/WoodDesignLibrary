@@ -66,7 +66,10 @@ def build(rail_spacing, inner_length, side_height, notch_depth, lip_height, stop
     # Back stop: a board leaning back. Its bottom edge is bevelled at the lean angle and sits on the
     # bottom of the rail notches (height g); its back bottom corner is at y = yp.
     rise = stop_fraction * LP                    # top of the stop above the rails
-    stop_w = math.ceil((rise + S - g - T * math.sin(a)) / math.cos(a) * 8) / 8   # board width, along its slope
+    # The bevel makes the front face longer than the back by T tan a: rip the board to the long point.
+    bevel = T * math.tan(a)
+    stock_w = math.ceil(((rise + S - g - T * math.sin(a)) / math.cos(a) + bevel) * 8) / 8
+    stop_w = stock_w - bevel                     # back face, from the bevel up, along its slope
     stop_top = g + stop_w * math.cos(a) + T * math.sin(a)   # front top edge, where the records lean
     yp = OH + T + inner_length + T
     # The stop's notch in each rail: where its faces cross the notch bottom and the rail top.
@@ -92,7 +95,7 @@ def build(rail_spacing, inner_length, side_height, notch_depth, lip_height, stop
                     species=sp.name),
     )
     keys = {}
-    for name, h in (("side", side_height), ("lip", lip_height), ("stop", stop_w)):
+    for name, h in (("side", side_height), ("lip", lip_height), ("stop", stock_w)):
         key, w = _board(h)
         keys[name] = key
         if key not in d.materials:
@@ -109,9 +112,14 @@ def build(rail_spacing, inner_length, side_height, notch_depth, lip_height, stop
                    notes="Scribe the angled notch from the stop itself. Cut both rails taped together."))
     d.add(Part("Front lip", (0, OH, g), (cross_len, T, lip_height), keys["lip"], grain="x",
                notes=f"No notches: drops into the rails. Sits {fmt_in(g)} off the table."))
-    d.add(Part("Back stop", (0, yp - T, g), (cross_len, T, stop_w), keys["stop"], grain="x",
+    # Placed upright with its back face at y = yp, then leaned back about the bevel's back edge, so the
+    # bevel lies flat on the notch bottoms at height g.
+    d.add(Part("Back stop", (0, yp - T, g - bevel), (cross_len, T, stock_w), keys["stop"], grain="x",
                rotate=[("x", -stop_angle)], pivot=(0, yp, g),
-               notes=f"No notches. Bevel the bottom edge {stop_angle:g} deg so it sits flat in the rail notches."))
+               features=[{"type": "bevel", "corner": (0, 1), "dv": round(bevel, 4), "dw": T,
+                          "label": f"Bottom edge bevelled {stop_angle:g} deg, long point at the front"}],
+               notes=f"No notches. Bevel the bottom edge {stop_angle:g} deg (long point at the front face) so it "
+                     "sits flat in the rail notches."))
     d.height_marks = [(S, "rails"), (g + lip_height, "lip"), (stop_top, "stop")]
 
     d.add_hardware("Wood glue (PVA)", 1, "In the rail notches")
@@ -128,12 +136,13 @@ def build(rail_spacing, inner_length, side_height, notch_depth, lip_height, stop
     d.add_tool("2 bar clamps", "Glue-up")
     d.add_tool("Sanding block; 1/16\" roundover or a few strokes of sandpaper", "Easing the edges so jackets don't scuff")
 
-    rip = f", ripped to {fmt_in(stop_w)} wide" if stop_w < _board(stop_w)[1] - 1e-6 else ""
+    rip = f", ripped to {fmt_in(stock_w)} wide" if stock_w < _board(stock_w)[1] - 1e-6 else ""
     d.phase("Prepare and cut")
     d.step(f"**Cut the pieces:** two side rails at {fmt_in(side_len)} from {keys['side']}, the front lip at "
            f"{fmt_in(cross_len)} from {keys['lip']}, and the back stop at {fmt_in(cross_len)} from {keys['stop']}{rip}. "
-           f"Bevel the stop's bottom edge at {stop_angle:g} deg (tilt the saw blade to {stop_angle:g} deg).",
-           focus=["Back stop"])
+           f"Bevel the stop's bottom edge at {stop_angle:g} deg (tilt the saw blade to {stop_angle:g} deg), "
+           "long point on the front face, so it stands leaning back with the bevel flat on the bench.",
+           focus=["Back stop"], as_built=True, detail=((0, yp - T / 2, g + 0.4), 1.1, "left"))
     d.phase("Joinery")
     d.step(f"**Mark the lip notches.** Tape the two rails together and mark across both at once, {fmt_in(OH)} from "
            f"the front end, {fmt_in(T)} wide. Set a marking gauge to {fmt_in(notch_depth)} and mark the depth on both faces.",

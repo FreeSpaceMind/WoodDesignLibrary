@@ -9,6 +9,7 @@ printing or other tools.
 from __future__ import annotations
 
 import dataclasses
+import math
 import json
 import re
 from html import escape
@@ -306,6 +307,24 @@ def _cuts(part) -> list:
             local.append([round(x, 4) for x in q])
         d = [0.0, 0.0, 0.0]
         d[2 if prism else ta] = round(w1 - w0, 4)
+        cuts.append({"pts": local, "dir": d})
+    for f in part.features:                  # bevelled edges: a wedge the whole length, past both ends
+        if f.get("type") != "bevel" or prism:
+            continue
+        cv, cw = f["corner"]
+        v, w = cv * W, cw * T
+        sv, sw = (1 if cv == 0 else -1), (1 if cw == 0 else -1)
+        a, b = (v + sv * f["dv"], w), (v, w + sw * f["dw"])
+        k = eps / max(math.hypot(a[0] - b[0], a[1] - b[1]), 1e-6)
+        tri = [(v - sv * eps, w - sw * eps), (a[0] + (a[0] - b[0]) * k, a[1] + (a[1] - b[1]) * k),
+               (b[0] + (b[0] - a[0]) * k, b[1] + (b[1] - a[1]) * k)]
+        local = []
+        for vv, ww in tri:
+            q = [0.0, 0.0, 0.0]
+            q[la], q[wa], q[ta] = -L / 2 - eps, vv - W / 2, ww - T / 2
+            local.append([round(x, 4) for x in q])
+        d = [0.0, 0.0, 0.0]
+        d[la] = round(L + 2 * eps, 4)
         cuts.append({"pts": local, "dir": d})
     return cuts
 

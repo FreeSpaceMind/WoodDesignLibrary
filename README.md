@@ -128,6 +128,11 @@ to `--stain` at build time.
   cut, which also lays the parts flat; `zoom="pocket"`, `"bore"`, `"mortise"` or `"recess"` picks
   which marks get the close-up and face up, and `zoom=False` turns the close-up off) and the
   fasteners in the 3D view. Parts must not be rotated.
+- `{"type": "bevel", "corner": (v side, w side), "dv": ..., "dw": ...}` planes a long edge of a
+  board at an angle (the record stand's back stop, bevelled to sit flat while it leans): the triangle
+  with legs `dv` across the width and `dw` through the thickness comes off that corner the whole
+  length. It shows in the pictures, the assembly views, the part drawing (dashed) and the 3D view.
+- Notches take `"lean": degrees` for walls that lean toward the far end; the part drawing shows the lean.
 - `Step(detail=((x, y, z), radius, "left"))` adds a round close-up of that spot to a step picture, for
   a cut too small or too angled to read at full size (the record stand's leaning stop notch). The
   point is in the piece's own coordinates, so use it with `as_built=True` or `add`; the optional

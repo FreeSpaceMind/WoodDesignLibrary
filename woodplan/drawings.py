@@ -6,6 +6,7 @@ parts are filled and drawn far-to-near, so nearer parts cover farther ones.
 from __future__ import annotations
 
 import datetime
+import math
 from html import escape
 
 from .bom import CutItem
@@ -270,7 +271,7 @@ def _part_cell(svg: Svg, design: Design, c: CutItem, x0: float, y0: float, cw: f
         note_y += 13
 
     left, right = x0 + 0.45 * DPI, x0 + cw - 0.55 * DPI
-    stacked = sum(1 for f in c.features if f["type"] in ("hole", "hole_row", "rect_cutout", "end_slot", "slot", "dado", "holes", "radius"))
+    stacked = sum(1 for f in c.features if f["type"] in ("hole", "hole_row", "rect_cutout", "end_slot", "slot", "dado", "holes", "radius", "bevel"))
     stacked += sum(len(f["at"]) - 1 for f in c.features if f["type"] == "notch")
     top, bottom = note_y + (0.3 + 0.2 * max(stacked, 1)) * DPI, y0 + ch - 0.6 * DPI
     s = min((right - left) / c.l, (bottom - top) / c.w)
@@ -312,6 +313,7 @@ def _part_cell(svg: Svg, design: Design, c: CutItem, x0: float, y0: float, cw: f
         svg.rect(px, py, pw, ph, fill=fill)
 
     above = 0  # stacks dimension lines above the part so they don't overlap
+    notch_labels = 0
     circle = lambda cx, cy, d: svg.add(f"<circle cx='{cx:.2f}' cy='{cy:.2f}' r='{max(d / 2 * s, 2):.2f}' "
                                        f"fill='white' stroke='{INK}'/>")
     for f in c.features:
@@ -377,19 +379,32 @@ def _part_cell(svg: Svg, design: Design, c: CutItem, x0: float, y0: float, cw: f
         elif t == "notch":
             # Notches cut into one long edge ("top" = v at the width, "bottom" = v 0), e.g. cross-laps.
             w, dep, top_edge = f["w"], f["depth"], f.get("edge", "top") == "top"
+            sh = dep * math.tan(math.radians(f.get("lean", 0)))   # angled walls lean toward +u
             for u in f["at"]:
-                y = py if top_edge else py + ph - dep * s
-                svg.rect(px + u * s, y, w * s, dep * s, fill="white", stroke=INK, width=0.9)
+                if top_edge:
+                    q = [(u - sh, c.w - dep), (u + w - sh, c.w - dep), (u + w, c.w), (u, c.w)]
+                else:
+                    q = [(u, 0), (u + w, 0), (u + w + sh, dep), (u + sh, dep)]
+                pts = " ".join(f"{px + a * s:.2f},{py + ph - b * s:.2f}" for a, b in q)
+                svg.add(f"<polygon points='{pts}' fill='white' stroke='{INK}' stroke-width='0.9'/>")
             for k, u in enumerate(f["at"]):
                 svg.dim_h(px, px + u * s, py, py - (0.22 + 0.2 * (above + k)) * DPI, u)
             u0 = f["at"][-1]
             svg.dim_h(px + u0 * s, px + (u0 + w) * s, py, py - (0.22 + 0.2 * above) * DPI, w)
             ya, yb = (py, py + dep * s) if top_edge else (py + ph - dep * s, py + ph)
             svg.dim_v(ya, yb, px, px - 0.25 * DPI, dep)
-            ly = py + ph + 0.42 * DPI   # just under the length dimension, clear of the notes line
+            ly = py + ph + 0.42 * DPI + 12 * notch_labels   # under the length dimension, one line each
+            notch_labels += 1
             svg.text(px + pw / 2, ly, f.get("label", f"{len(f['at'])} notches {fmt_in(w)} x {fmt_in(dep)} deep, "
                      f"from the {'top' if top_edge else 'bottom'}"), 9, "middle", DIM)
             above += len(f["at"])
+        elif t == "bevel":
+            # A long edge planed at an angle: dashed where the bevel meets the far face, with its label.
+            cv, cw_ = f["corner"]
+            v = f["dv"] if cv == 0 else c.w - f["dv"]
+            svg.line(px, py + ph - v * s, px + pw, py + ph - v * s, INK, 0.8, dash="5 3")
+            svg.text(px + 2, py - 0.08 * DPI - 13 * above, f.get("label", f"bevel {fmt_in(f['dv'])}"), 9, color=DIM)
+            above += 1
         elif t == "holes":
             # Several holes; each position is written beside it.
             for u, v in f["at"]:
