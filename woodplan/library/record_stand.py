@@ -141,7 +141,8 @@ def build(rail_spacing, inner_length, side_height, notch_depth, lip_height, stop
     d.step(f"**Mark the stop notches.** Set a sliding bevel to {stop_angle:g} deg from vertical. On top of the rails the "
            f"notch runs from {fmt_in(front_top)} to {fmt_in(back_top)} from the front end; carry both lines down the faces, "
            f"leaning back, to the {fmt_in(notch_depth)} depth line. Hold the stop in place to check.",
-           focus=["Side rail/left"])
+           focus=["Side rail/left"], as_built=True,
+           detail=((xs[0], (front_bot + back_top) / 2, S - notch_depth / 2), 1.4, "left"))
     d.step("**Cut the notches.** Saw the walls to the depth line (follow the bevel lines on the angled ones), add a few "
            "kerfs between them, knock out the waste and pare the bottom flat. Test with the actual piece and pare "
            "a little at a time until it's a snug push fit.", picture=False)

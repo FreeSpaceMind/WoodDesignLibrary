@@ -12,7 +12,8 @@ from html import escape
 from .model import Design, Part, Step
 from .stability import hull
 
-VIEWS = {"front": (-0.6, -1.0, 0.75), "back": (0.6, 1.0, 0.75), "under": (-0.6, -1.0, -0.8)}
+VIEWS = {"front": (-0.6, -1.0, 0.75), "back": (0.6, 1.0, 0.75), "under": (-0.6, -1.0, -0.8),
+         "left": (-1.0, -0.3, 0.35)}         # nearly side-on, for close-ups of angled cuts
 LIGHT = (-0.45, -0.7, 1.0)
 FONT = "font-family='Helvetica, Arial, sans-serif'"
 
@@ -135,7 +136,7 @@ class Camera:
 
 
 def _inside(q, clips, tol=1e-6) -> bool:
-    return all(sg * (q[k] - v) >= -tol for k, sg, v, *_ in clips)
+    return all(_dot(n, q) - v >= -tol for n, v, *_ in clips)
 
 
 def _area(poly) -> float:
@@ -185,9 +186,9 @@ def _seam(a, b, clips, pad=0.02):
     frame, so a tilted part doesn't claim its whole bounding box), or None."""
     t0, t1 = 0.0, 1.0
     for c in clips:
-        if len(c) < 5:
+        if len(c) < 4:
             return None
-        q, off = c[3], c[4]
+        q, off = c[2], c[3]
 
         def local(x):
             x = tuple(x[n] - off[n] for n in range(3))
@@ -213,17 +214,17 @@ def _seam(a, b, clips, pad=0.02):
 
 
 def _clip(pts, clips):
-    """Clip a 3D polygon to the half-spaces `clips` [(axis, sign, value): keep sign*(q[axis]-value) >= 0].
+    """Clip a 3D polygon to the half-spaces `clips` [(normal, value, ...): keep normal . q >= value].
     Returns [(point, cut)] where cut means the edge from this point to the next lies on a clip plane,
     or None if nothing is left."""
     poly = [(q, False) for q in pts]
-    for k, sg, v, *_ in clips:
+    for nrm, v, *_ in clips:
         out = []
         m = len(poly)
         for i in range(m):
             a, fa = poly[i]
             b, _ = poly[(i + 1) % m]
-            da, db = sg * (a[k] - v), sg * (b[k] - v)
+            da, db = _dot(nrm, a) - v, _dot(nrm, b) - v
             if da >= 0:
                 out.append((a, fa))
             if (da >= 0) != (db >= 0):
@@ -303,7 +304,7 @@ def _part_svg(p: Part, cam: Camera, tf, offset=(0, 0, 0), style="new", others=()
         for q in rim:
             x, y = tf(cam.project(q))
             on.setdefault((round(x, 6), round(y, 6)), set()).update(
-                i for i, (k, sg, v, *_) in enumerate(clips) if abs(q[k] - v) < 1e-6)
+                i for i, (nrm, v, *_) in enumerate(clips) if abs(_dot(nrm, q) - v) < 1e-6)
         sil = hull([xy for xy in on])
         d = "".join(f"M{a[0]:.1f},{a[1]:.1f}L{b[0]:.1f},{b[1]:.1f}"
                     for a, b in zip(sil, sil[1:] + sil[:1]) if not (on.get(a, set()) & on.get(b, set())))
@@ -425,11 +426,13 @@ def draw_order(shown: list, cam: Camera) -> list:
         for k in range(3):
             a, b = p.bounds(k)
             lo.append(a + o[k]); hi.append(b + o[k])
-        for k, sg, v, *_ in clips:
-            if sg > 0:
-                lo[k] = max(lo[k], v)
-            else:
-                hi[k] = min(hi[k], v)
+        if clips:                               # the piece's own extent
+            pts = [q for f, _ in faces(p) for poly in [_clip([tuple(x + y for x, y in zip(q, o)) for q in f], clips)]
+                   if poly for q, _ in poly]
+            if not pts:
+                return None
+            lo = [min(q[k] for q in pts) for k in range(3)]
+            hi = [max(q[k] for q in pts) for k in range(3)]
         corners = [cam.project((x, y, z)) for x in (lo[0], hi[0]) for y in (lo[1], hi[1]) for z in (lo[2], hi[2])]
         return (lo, hi, min(c[0] for c in corners), max(c[0] for c in corners),
                 min(c[1] for c in corners), max(c[1] for c in corners))
@@ -468,6 +471,11 @@ def draw_order(shown: list, cam: Camera) -> list:
         bi, bj = boxes[i], boxes[j]
         if not on_page(bi, bj):
             return None
+        for a, b, front in ((i, j, False), (j, i, True)):
+            if any(c[4] == root[b] for c in items[a][3]):
+                if sure is not None:            # a piece cut off on our side of the other part's face
+                    sure.append(True)
+                return front
         g, k = gap(bi, bj)
         if g > -1e-6:                           # separated along k: j is past i if lj > hi
             if abs(e[k]) < 1e-9:
@@ -489,7 +497,26 @@ def draw_order(shown: list, cam: Camera) -> list:
         fi, fj = ov / vol[i], ov / vol[j]
         return depth[j] > depth[i] if abs(fi - fj) < 1e-9 else fi > fj
 
-    # Pieces of the part drawn first that stick out past the other's box toward the eye.
+    def corners(bx):
+        return [(x, y, z) for x in (bx[0][0], bx[1][0]) for y in (bx[0][1], bx[1][1]) for z in (bx[0][2], bx[1][2])]
+
+    def faces_toward(j):
+        """The planes of part j's faces that look toward the eye: [(outward normal, offset)]. For a
+        turned part these are its own faces, not its loose bounding box."""
+        q, o, _ = shown[j]
+        w = lambda c: tuple(x + y for x, y in zip(q.to_world(c), o))
+        lo, hi = q.origin, tuple(a + b for a, b in zip(q.origin, q.size))
+        out = []
+        for k in range(3):
+            a = list(lo); b = list(lo); b[k] = hi[k]
+            nrm = _norm(_sub(w(tuple(b)), w(tuple(a))))
+            for sg, pt in ((-1, w(tuple(a))), (1, w(tuple(b)))):
+                nn = tuple(sg * x for x in nrm)
+                if _dot(nn, e) > 1e-6:
+                    out.append((nn, _dot(nn, pt)))
+        return out
+
+    # Pieces of the part drawn first that stick out past the other's faces toward the eye.
     seen = set()
     for i in range(len(shown)):
         for j in range(len(shown)):
@@ -497,17 +524,15 @@ def draw_order(shown: list, cam: Camera) -> list:
                 continue
             if not j_in_front(i, j):
                 continue                        # j goes first; its pieces are made when i, j swap
-            lo, hi = boxes[i][0], boxes[i][1]
-            for k in range(3):
-                if abs(e[k]) < 1e-9:
+            for nrm, v in faces_toward(j):
+                key = (i, tuple(round(x, 5) for x in nrm), round(v, 5))
+                if key in seen:
                     continue
-                sg = 1 if e[k] > 0 else -1
-                v = boxes[j][1][k] if sg > 0 else boxes[j][0][k]
-                if sg * ((hi[k] if sg > 0 else lo[k]) - v) < 1e-3 or (i, k, sg, round(v, 6)) in seen:
-                    continue
-                seen.add((i, k, sg, round(v, 6)))
-                clips = ((k, sg, v, shown[j][0], shown[j][1]),)
+                seen.add(key)
+                clips = ((nrm, v, shown[j][0], shown[j][1], j),)
                 bx = box(shown[i][0], shown[i][1], clips)
+                if bx is None or max(_dot(nrm, c) for c in corners(bx)) - v < 1e-3:
+                    continue
                 if on_page(bx, boxes[j]):
                     items.append((*shown[i], clips, i))
                     boxes.append(bx)
@@ -543,6 +568,7 @@ def draw_order(shown: list, cam: Camera) -> list:
 
 def picture(design: Design, old: list, new: list, letters: dict, *, explode=None, view="front",
             w: int = 460, h: int = 330, labels: bool = True, window=None, zoom=None, marks: bool = True,
+            detail=None,
             margin: float | None = None) -> str:
     """Draw `old` parts pale and `new` parts bold (pulled out by `explode`), labelling the new ones.
 
@@ -608,7 +634,10 @@ def picture(design: Design, old: list, new: list, letters: dict, *, explode=None
             body.append(f"<rect x='{bx - tw / 2:.1f}' y='{by - 10:.1f}' width='{tw:.1f}' height='20' rx='10' fill='white' "
                         "stroke='#111' stroke-width='1.2'/>")
             body.append(f"<text x='{bx:.1f}' y='{by + 4:.1f}' font-size='11' text-anchor='middle' {FONT}>{escape(label)}</text>")
-    if zoom and marks and not window:
+    if detail and not window:                    # a close-up the step asked for: (world point, radius)
+        body += _inset(design, [p for p, _, _ in shown], detail[0], detail[1], cam, tf, letters,
+                       detail[2] if len(detail) > 2 else view, w, h)
+    elif zoom and marks and not window:
         body += _zoom_inset(design, shown, cam, tf, s, letters, view, w, h, zoom)
     return (f"<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 {w} {h}' width='{w}' height='{h}'>"
             + "".join(body) + "</svg>")
@@ -616,6 +645,29 @@ def picture(design: Design, old: list, new: list, letters: dict, *, explode=None
 
 _inset_ids = iter(range(10 ** 9))
 _clip_ids = iter(range(10 ** 9))
+
+
+def _inset(design, parts, cw, radius, cam, tf, letters, view, w, h, size=150) -> list[str]:
+    """A round close-up, top right, of the area within `radius` of world point `cw`, with a pointer.
+    `view` may differ from the main picture's, to look at a cut more squarely."""
+    body = picture(design, [], parts, letters, view=view, w=size, h=size, labels=False,
+                   window=(cw, radius), zoom=False)
+    inner = body[body.index(">") + 1:-len("</svg>")]
+    k = next(_inset_ids)
+    ix, iy = w - size - 4, 4
+    px_, py_ = tf(cam.project(cw))
+    r = size / 2 - 2
+    cx, cy = ix + size / 2, iy + size / 2
+    dx, dy = px_ - cx, py_ - cy
+    dd = math.hypot(dx, dy) or 1
+    return [f"<line x1='{px_:.1f}' y1='{py_:.1f}' x2='{cx + dx / dd * r:.1f}' y2='{cy + dy / dd * r:.1f}' "
+            "stroke='#111' stroke-width='0.9'/>",
+            f"<circle cx='{px_:.1f}' cy='{py_:.1f}' r='9' fill='none' stroke='#111' stroke-width='1.2'/>",
+            f"<clipPath id='zc{k}'><circle cx='{size / 2}' cy='{size / 2}' r='{r:.1f}'/></clipPath>",
+            f"<circle cx='{cx:.1f}' cy='{cy:.1f}' r='{r:.1f}' fill='white'/>",
+            f"<svg x='{ix}' y='{iy}' width='{size}' height='{size}' viewBox='0 0 {size} {size}'>"
+            f"<g clip-path='url(#zc{k})'>{inner}</g></svg>",
+            f"<circle cx='{cx:.1f}' cy='{cy:.1f}' r='{r:.1f}' fill='none' stroke='#111' stroke-width='1.6'/>"]
 
 
 def _zoom_inset(design, shown, cam, tf, scale, letters, view, w, h, kind_pref=True, size=150):
@@ -630,24 +682,7 @@ def _zoom_inset(design, shown, cam, tf, scale, letters, view, w, h, kind_pref=Tr
             if isinstance(kind_pref, str) and kind != kind_pref:
                 continue
             cw = tuple(a + b for a, b in zip(c, o))
-            body = picture(design, [], [p], letters, view=view, w=size, h=size, labels=False,
-                           window=(c, 2.2 + 2 * m["d"]), zoom=False)
-            inner = body[body.index(">") + 1:-len("</svg>")]
-            k = next(_inset_ids)
-            ix, iy = w - size - 4, 4
-            px_, py_ = tf(cam.project(cw))
-            r = size / 2 - 2
-            cx, cy = ix + size / 2, iy + size / 2
-            dx, dy = px_ - cx, py_ - cy
-            dd = math.hypot(dx, dy) or 1
-            return [f"<line x1='{px_:.1f}' y1='{py_:.1f}' x2='{cx + dx / dd * r:.1f}' y2='{cy + dy / dd * r:.1f}' "
-                    "stroke='#111' stroke-width='0.9'/>",
-                    f"<circle cx='{px_:.1f}' cy='{py_:.1f}' r='9' fill='none' stroke='#111' stroke-width='1.2'/>",
-                    f"<clipPath id='zc{k}'><circle cx='{size / 2}' cy='{size / 2}' r='{r:.1f}'/></clipPath>",
-                    f"<circle cx='{cx:.1f}' cy='{cy:.1f}' r='{r:.1f}' fill='white'/>",
-                    f"<svg x='{ix}' y='{iy}' width='{size}' height='{size}' viewBox='0 0 {size} {size}'>"
-                    f"<g clip-path='url(#zc{k})'>{inner}</g></svg>",
-                    f"<circle cx='{cx:.1f}' cy='{cy:.1f}' r='{r:.1f}' fill='none' stroke='#111' stroke-width='1.6'/>"]
+            return _inset(design, [p], cw, 2.2 + 2 * m["d"], cam, tf, letters, view, w, h, size)
     return []
 
 
@@ -718,9 +753,10 @@ def step_picture(design: Design, st: Step, old: list, add: list, focus: list, le
         letters = dict(letters)   # laid_out adds the copies' letters; keep them out of the caller's map
         shown = focus if st.as_built else laid_out(focus, letters, st.zoom if st.marks else False)
         zoom = True if st.zoom is None else st.zoom
-        return picture(design, [], shown, letters, view=st.view, zoom=zoom, marks=st.marks)
+        return picture(design, [], shown, letters, view=st.view, zoom=zoom, marks=st.marks, detail=st.detail)
     if add:
-        return picture(design, old, add, letters, explode=st.explode, view=st.view, zoom=st.zoom, marks=st.marks)
+        return picture(design, old, add, letters, explode=st.explode, view=st.view, zoom=st.zoom, marks=st.marks,
+                       detail=st.detail)
     return picture(design, [], design.parts, letters, view=st.view, labels=False, marks=st.marks)
 
 

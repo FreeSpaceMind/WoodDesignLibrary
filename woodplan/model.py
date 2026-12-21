@@ -285,6 +285,9 @@ class Step:
       dashed lines to where they go.
     * `hardware`: (description, qty) shown beside the picture.
     * `view`: "front" (from the front left, the default), "back" (from the back right) or "under".
+    * `detail`: ((x, y, z), radius[, view]) in the piece's own coordinates (so use it with `as_built` or
+      `add`): a round close-up of that spot, for a cut too small to read in the whole picture. The view
+      may be "left" (nearly side-on) to show an angle squarely.
     * `picture`: False for a text-only step.
     """
     text: str
@@ -298,6 +301,7 @@ class Step:
     marks: bool = True       # draw joinery holes (False for steps before they are drilled)
     zoom: str | bool | None = None  # close-up of small holes: None = auto on focus steps, False = never,
                                     # or "pocket" / "bore" / "recess" to pick which holes to show
+    detail: tuple | None = None  # ((x, y, z), radius[, view]): a round close-up of that spot, e.g. an angled cut
 
     def __str__(self):
         return self.text

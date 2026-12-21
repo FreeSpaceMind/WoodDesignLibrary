@@ -128,6 +128,10 @@ to `--stain` at build time.
   cut, which also lays the parts flat; `zoom="pocket"`, `"bore"`, `"mortise"` or `"recess"` picks
   which marks get the close-up and face up, and `zoom=False` turns the close-up off) and the
   fasteners in the 3D view. Parts must not be rotated.
+- `Step(detail=((x, y, z), radius, "left"))` adds a round close-up of that spot to a step picture, for
+  a cut too small or too angled to read at full size (the record stand's leaning stop notch). The
+  point is in the piece's own coordinates, so use it with `as_built=True` or `add`; the optional
+  view, `"left"`, looks at it nearly side-on.
 - `Part(..., thick="y")` says which world axis is a square part's thickness, where the size alone
   can't tell: through-holes and the width of an `end_slot` run along it (the boom lamp's post).
 - `design.glue(a, b)` records parts glued face to face with no fastener (an edging strip, a
