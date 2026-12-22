@@ -12,6 +12,7 @@ build options:
   --stain NAME            stain shown in the preview and written into the plan
 """
 import argparse
+import itertools
 from pathlib import Path
 
 from . import finishes, library
@@ -19,6 +20,11 @@ from .output import Plan, build_all, build_library, design_payload
 
 
 def _coerce(default, value: str):
+    if default is None:                     # optional: a number if it reads as one
+        try:
+            return float(value)
+        except ValueError:
+            return None if value.lower() == "none" else value
     if isinstance(default, (list, tuple)):
         return [float(x) for x in value.split(",")]
     if isinstance(default, bool):
@@ -47,6 +53,20 @@ def build_one(name: str, out: Path | None, sets: list[str], stain: str | None):
         return design, (mod.details(design) if hasattr(mod, "details") else None)
 
     variants = dict(getattr(mod, "VARIANTS", {})) if not sets else {}
+    options = getattr(mod, "OPTIONS", None) if not sets else None
+    choices = {}
+    if options:
+        # Every combination of one value per option; the one that leaves PARAMS as they are is "default".
+        # Combinations the design refuses (ValueError) are left out, and the page greys them out.
+        variants = {}
+        for combo in itertools.product(*(vals for _, vals in options.values())):
+            changes = {k: v for val in combo for k, v in val[2].items()}
+            key = "default" if {**base, **changes} == base else ".".join(val[0] for val in combo)
+            variants[key] = (" · ".join(val[1] for val in combo), changes)
+            choices[key] = {name: val[0] for name, val in zip(options, combo)}
+        if "default" not in variants:
+            raise SystemExit(f"{design_id}: no OPTIONS combination matches PARAMS")
+        variants = {"default": variants.pop("default"), **variants}
     if variants and "default" not in variants:
         variants = {"default": ("Default", {}), **variants}
     extra = []
@@ -56,7 +76,8 @@ def build_one(name: str, out: Path | None, sets: list[str], stain: str | None):
         try:
             design, details = make({**base, **changes})
         except ValueError as e:
-            print(f"warning: {design_id} variant {key!r} skipped: {e}")
+            if not options:
+                print(f"warning: {design_id} variant {key!r} skipped: {e}")
             continue
         payload = design_payload(f"{design_id}--{key}", Plan(design, details))
         payload.update(id=design_id, variant=key)
@@ -65,7 +86,12 @@ def build_one(name: str, out: Path | None, sets: list[str], stain: str | None):
     design, details = make(params)
     out = out or Path("build") / design_id
     files, payload = build_all(design, out, details, design_id,
-                               variants=[{"key": k, "label": lab} for k, (lab, _) in variants.items() if k in built],
+                               variants=[{"key": k, "label": lab, **({"choice": choices[k]} if options else {})}
+                                         for k, (lab, _) in variants.items() if k in built],
+                               options=[{"name": n, "label": lab,
+                                         "values": [{"key": v[0], "label": v[1], "note": v[3] if len(v) > 3 else ""}
+                                                    for v in vals]}
+                                        for n, (lab, vals) in options.items()] if options else None,
                                variant_payloads=extra)
     return files, payload, extra
 

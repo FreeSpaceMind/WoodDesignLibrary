@@ -52,6 +52,14 @@ automatically. A design module defines:
   `build --all` builds each one; the page shows a version picker and loads a version's data
   (`build/variants/<design>--<key>.js`) only when it is picked. `project.html` carries its
   versions inline.
+- `OPTIONS` (optional, instead of `VARIANTS`): independent choices, one picker each, as
+  `{name: (label, [(key, label, {param: value}, note), ...])}`. The picture frame has size, frame
+  width and joint. `build --all` builds every combination; the one that leaves `PARAMS` unchanged is
+  the default, and combinations that `build` refuses with a `ValueError` are left out. The first
+  picker always works and moves the others to the nearest combination that exists. Values of the
+  later pickers that don't exist with the current picks are greyed out, with the optional `note`
+  (e.g. "glass up to 10\"") saying why. Variant keys are the value keys joined with dots
+  (`5x7.slim.half_lap`).
 - a docstring whose first line is the description shown by `list`
 
 A design file outside the library also works: `python3 -m woodplan build path/to/design.py`.

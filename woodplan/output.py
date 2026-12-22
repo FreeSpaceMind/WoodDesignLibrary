@@ -387,7 +387,7 @@ PAGE_CSS = """
   header h1 { font-size: 17px; margin: 0; white-space: nowrap; }
   header .meta { color: var(--muted); font-size: 13px; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   @media screen and (min-width: 701px) {   /* one row: the size and version give way before the tabs wrap */
-    header { flex-wrap: nowrap; } header nav, header .btn { flex-shrink: 0; } #variant { min-width: 80px; flex-shrink: 1; }
+    header { flex-wrap: nowrap; } header nav, header .btn { flex-shrink: 0; } #variant, #choices { min-width: 80px; flex-shrink: 1; }
   }
   button, select, input { font: inherit; }
   .btn { border: 1px solid var(--line); background: #fff; padding: 6px 14px; border-radius: 6px; cursor: pointer; }
@@ -397,7 +397,8 @@ PAGE_CSS = """
   .btn.action { border-color: var(--accent); color: var(--accent); font-weight: 600; }
   .btn.action:hover { background: var(--accent); color: #fff; }
   .short, .brk { display: none; }
-  #variant { border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; background: #fff; max-width: 260px; }
+  #variant, #choices select { border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; background: #fff; max-width: 260px; }
+  #choices { display: flex; gap: 6px; } #choices.hidden { display: none; } #choices select { max-width: 190px; min-width: 0; }
   #home { max-width: 1200px; margin: 0 auto; padding: 24px; }
   #home h2 { border: none; margin: 4px 0 4px; font-size: 22px; }
   .search { margin: 10px 0 20px; padding: 8px 12px; width: 320px; max-width: 100%; border: 1px solid var(--line); border-radius: 6px; }
@@ -438,6 +439,8 @@ PAGE_CSS = """
     .brk { display: block; flex-basis: 100%; height: 0; order: 3; } .brk.b2 { order: 5; }
     header .meta { font-size: 12px; order: 4; }
     #variant { order: 4; flex: 1; min-width: 0; max-width: none; padding: 3px 6px; font-size: 13px; }
+    #choices { order: 4; flex: 1 1 100%; min-width: 0; gap: 4px; }
+    #choices select { flex: 1; min-width: 0; max-width: none; padding: 3px 4px; font-size: 13px; }
     nav { margin-left: 0; width: 100%; order: 6; gap: 0; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
     nav .btn { flex: 1; white-space: nowrap; padding: 6px 4px; border: none; border-radius: 0; font-size: 13px; }
     nav .btn + .btn { border-left: 1px solid var(--line); }
@@ -536,7 +539,7 @@ PAGE_CSS = """
     @page sheet { size: letter landscape; margin: 0.35in; }
     html, body { height: auto; font-size: 11px; }
     * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-    header nav, header .btn, #variant, #tab-3d, #home, details.tools, #zoom, .screen-only { display: none !important; }
+    header nav, header .btn, #variant, #choices, #tab-3d, #home, details.tools, #zoom, .screen-only { display: none !important; }
     .print-only { display: inline; }
     header { position: static; border-bottom: 2px solid var(--ink); padding: 0 0 6px; min-height: 0; }
     header h1 { font-size: 20px; }
@@ -690,10 +693,40 @@ function getVariant(d, key) {
     document.head.appendChild(sc);
   });
 }
+// A design with options (size, frame width, ...) gets one picker per option. The first is never
+// greyed out: picking it moves the others to the nearest version that exists. A value of a later
+// option that doesn't exist with the earlier picks is greyed out, with its note saying why.
+const sameChoice = (a, b) => Object.keys(a).every((k) => a[k] === b[k]);
+function pickChoice(base, cur, name, val) {
+  const names = base.options.map((o) => o.name);
+  let best = null, bs = -1;
+  for (const x of base.variants) {
+    if (x.choice[name] !== val) continue;
+    const s = names.reduce((t, n, i) => t + (n !== name && x.choice[n] === cur[n] ? 2 ** (names.length - i) : 0), 0);
+    if (s > bs) { bs = s; best = x; }
+  }
+  const tab = document.querySelector('#design-nav button.on')?.dataset.tab || '3d';
+  if (best) go(current.id, tab, best.key);
+}
+function renderChoices(base, v) {
+  const box = $('#choices');
+  box.innerHTML = base.options.map((o, i) => `<select data-opt="${o.name}" title="${o.label}" aria-label="${o.label}">`
+    + o.values.map((val) => {
+      const ok = i === 0 || base.variants.some((x) => sameChoice(x.choice, { ...v.choice, [o.name]: val.key }));
+      return `<option value="${val.key}"${ok ? '' : ' disabled'}>${val.label}${ok || !val.note ? '' : ' · ' + val.note}</option>`;
+    }).join('') + '</select>').join('');
+  for (const s of box.querySelectorAll('select')) {
+    s.value = v.choice[s.dataset.opt];
+    s.onchange = () => pickChoice(base, v.choice, s.dataset.opt, s.value);
+  }
+}
 function renderVariants(base, p) {
   const sel = $('#variant');
   const vs = base.variants || [];
-  sel.classList.toggle('hidden', vs.length < 2);
+  const opts = !!(base.options && vs.length > 1);
+  $('#choices').classList.toggle('hidden', !opts);
+  if (opts) renderChoices(base, vs.find((x) => x.key === (p.variant || 'default')) || vs[0]);
+  sel.classList.toggle('hidden', opts || vs.length < 2);
   sel.innerHTML = vs.map((v) => `<option value="${v.key}">${v.label}</option>`).join('');
   sel.value = p.variant || 'default';
   const v = vs.find((x) => x.key === (p.variant || 'default'));
@@ -738,6 +771,7 @@ function route() {
   }
   current = null;
   $('#variant').classList.add('hidden');
+  $('#choices').classList.add('hidden');
   $('#title').textContent = 'Design Library';
   $('#home').classList.remove('hidden');
   $('#lib-btn').classList.add('hidden');
@@ -863,7 +897,7 @@ def site_html(payloads: list[dict], title: str = "Design Library", inline_varian
 <title>{escape(title)}</title><style>{PAGE_CSS}</style></head>
 <body>
 <header><button id="lib-btn" class="btn" title="Back to the library"><span class="long">&larr; Library</span><span class="short">&larr;</span></button><h1 id="title">{escape(title)}</h1>
-<i class="brk"></i><div id="meta" class="meta"></div><select id="variant" class="hidden" title="Version"></select><i class="brk b2"></i>
+<i class="brk"></i><div id="meta" class="meta"></div><select id="variant" class="hidden" title="Version"></select><div id="choices" class="hidden"></div><i class="brk b2"></i>
 <nav id="design-nav" class="hidden"><button class="btn" data-tab="3d"><span class="long">3D model</span><span class="short">3D</span></button><button class="btn" data-tab="bom"><span class="long">BOM &amp; tools</span><span class="short">BOM</span></button><button class="btn" data-tab="drawings">Drawings</button><button class="btn" data-tab="instructions"><span class="long">Instructions</span><span class="short">Steps</span></button></nav>
 <button class="btn action hidden" id="print-btn" title="Shopping list, cut list, cutting diagrams, drawings and instructions, ready to print or save as PDF">&#9113; Print</button>
 <span id="variant-label" class="print-only meta"></span></header>
@@ -905,11 +939,13 @@ window.WOODPLAN_VARIANTS = {{}};
 
 
 def build_all(design: Design, outdir: Path, details: list | None = None, design_id: str | None = None,
-              variants: list | None = None, variant_payloads: list | None = None):
+              variants: list | None = None, variant_payloads: list | None = None, options: list | None = None):
     """Write one design's outputs. Returns (written paths, page payload for the library).
 
     `variants` lists the ready-made versions ({key, label}) for the page's picker; their payloads
-    are inlined into project.html and written as separate files for the library.
+    are inlined into project.html and written as separate files for the library. With `options`
+    ([{name, label, values: [{key, label, note}]}], and a `choice` {name: key} on each variant) the page
+    shows one picker per option instead.
     """
     outdir.mkdir(parents=True, exist_ok=True)
     for stale in list(outdir.glob("sheet*-*.svg")) + [outdir / "preview.html"]:
@@ -920,6 +956,8 @@ def build_all(design: Design, outdir: Path, details: list | None = None, design_
     if variants:
         payload["variants"] = variants
         payload["variant"] = "default"
+    if options:
+        payload["options"] = options
     files = dict(p.sheets)
     files["project.html"] = site_html([payload], design.title, variant_payloads or [])
     files["cutlist.csv"] = bom.cut_list_csv(p.items, design)
