@@ -395,7 +395,8 @@ class Design:
         """Things shown with the piece to say how it's used (a frame in a jig, a plane on a shooting
         board): in the preview picture, the 3D view (their own group) and steps with `props=True`, never
         in the cut list, shopping list, drawings, weight, size or checks. Give them a material of kind
-        "prop" for their colour."""
+        "prop" for their colour. One whose material has a `weight` (lb each) does count in the stability
+        check, pushed at its top: a router table riding on a cart."""
         for p in parts:
             if p.material not in self.materials:
                 raise KeyError(f"part {p.name!r} uses unknown material {p.material!r}")

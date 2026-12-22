@@ -407,10 +407,12 @@ def _part_cell(svg: Svg, design: Design, c: CutItem, x0: float, y0: float, cw: f
             svg.text(px + 2, py - 0.08 * DPI - 13 * above, f.get("label", f"bevel {fmt_in(f['dv'])}"), 9, color=DIM)
             above += 1
         elif t == "holes":
-            # Several holes; each position is written beside it.
+            # Several holes; each position is written beside it, unless "each": False (a regular grid,
+            # whose label gives the spacing).
             for u, v in f["at"]:
                 circle(px + u * s, py + ph - v * s, f["d"])
-                svg.text(px + u * s + max(f["d"] / 2 * s, 2) + 3, py + ph - v * s + 3, fmt_in(u), 8, color=DIM)
+                if f.get("each", True):
+                    svg.text(px + u * s + max(f["d"] / 2 * s, 2) + 3, py + ph - v * s + 3, fmt_in(u), 8, color=DIM)
             svg.text(px + 2, py - 0.08 * DPI - 13 * above, f.get("label", f"{len(f['at'])}x {fmt_in(f['d'])} holes"), 9, color=DIM)
             above += 1
         elif t == "pocket":

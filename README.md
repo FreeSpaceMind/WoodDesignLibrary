@@ -108,7 +108,7 @@ to `--stain` at build time.
 - Parts with the same name, size, shape and material are grouped in the cut list.
 - `features` appear on part drawings and step pictures, and the 3D view cuts the notches, dados,
   cutouts and holes out of the part (with three-bvh-csg): `corner_notch`, `hole`,
-  `hole_row`, `holes` (a set, each position labelled), `dado`, `notch` (edge notches, e.g. cross-laps), `radius` (labels a rounded corner),
+  `hole_row`, `holes` (a set, each position labelled; `"each": False` for a regular grid whose label gives the spacing), `dado`, `notch` (edge notches, e.g. cross-laps), `radius` (labels a rounded corner),
   `rect_cutout`, `end_slot`, and `open_ends` (an open tube, for shades). A `slot` (round-ended)
   is also cut through a prism in the 3D model and drawn on the assembly views.
 - Materials are `board` (bought by length, packed onto boards), `sheet` (plywood) or
@@ -151,7 +151,8 @@ to `--stain` at build time.
   shooting board. Give them a material with `kind="prop"`. They appear in the thumbnail, in the 3D
   view (labelled "not part of this build", in their own group so they can be hidden) and in steps
   marked `Step(props=True)`, which draw the jig pale and the props bold with name callouts. They
-  never reach the cut list, BOM, drawings or stability check.
+  never reach the cut list, BOM or drawings. A prop whose material has a `weight` does count in the
+  stability check, pushed at its top: the router cart carries a 26 lb router table at 39".
 - `Step(detail=((x, y, z), radius, "left"))` adds a round close-up of that spot to a step picture, for
   a cut too small or too angled to read at full size (the record stand's leaning stop notch). The
   point is in the piece's own coordinates, so use it with `as_built=True` or `add`; the optional

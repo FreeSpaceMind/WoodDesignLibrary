@@ -60,7 +60,10 @@ class Report:
 def analyze(design: Design) -> Report:
     total, mx, my, mz = 0.0, 0.0, 0.0, 0.0
     missing = set()
-    for p in design.parts:
+    # Props normally weigh nothing here; one given a `weight` (a router table riding on a cart) counts,
+    # and the push to tip it is then measured at its top if that is higher.
+    heavy = [p for p in design.props if design.materials[p.material].weight is not None]
+    for p in design.parts + heavy:
         m = design.materials[p.material]
         if m.weight is not None:
             w = m.weight
@@ -78,7 +81,7 @@ def analyze(design: Design) -> Report:
     fp = hull(floor)
     edges = list(zip(fp, fp[1:] + fp[:1]))
     _, hi = design.extent()
-    top = hi[2]
+    top = max([hi[2]] + [p.bounds(2)[1] for p in heavy])
 
     margins = [_inside_dist(cg[:2], a, b) for a, b in edges]
     margin = min(margins)
