@@ -101,7 +101,7 @@ to `--stain` at build time.
 - Units are inches and pounds. X = width, Y = depth (front to back), Z = height.
 - A `Part` is a board (`shape="box"`), round stock (`shape="cylinder"`, axis along its length), or a board cut
   to an outline (`shape="prism"` with `profile=[(u, v), ...]` on its face, u along the length, v across the width;
-  keep it convex), e.g. the tapered sides of the vinyl box. `rounded_profile(length, width, r, corners)`
+  keep it convex, or simply concave like the sawbench's foot cut-out), e.g. the tapered sides of the vinyl box. `rounded_profile(length, width, r, corners)`
   builds an outline with radiused corners, as on the panel bookcase.
   Place it axis-aligned with `origin` (min corner) and `size`, then optionally rotate it:
   `rotate=[("y", -8)]` about `pivot` (right-hand rule; that example tilts the +X end up 8°).
