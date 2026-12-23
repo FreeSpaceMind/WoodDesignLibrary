@@ -93,6 +93,7 @@ def build_one(name: str, out: Path | None, sets: list[str], stain: str | None):
                                                     for v in vals]}
                                         for n, (lab, vals) in options.items()] if options else None,
                                variant_payloads=extra)
+    payload["category"] = getattr(mod, "CATEGORY", "Other")
     return files, payload, extra
 
 

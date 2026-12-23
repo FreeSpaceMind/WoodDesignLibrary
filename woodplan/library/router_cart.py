@@ -15,6 +15,8 @@ import math
 from woodplan import Design, Material, Part, fmt_in
 from woodplan.finishes import plywood_for
 
+CATEGORY = "Shop"
+
 PARAMS = {
     "router_height": 39.0,     # router table surface above the floor: about 6" below your elbow
     "caster_height": 4.0,      # mounting height of the casters (3" wheels are about 4")

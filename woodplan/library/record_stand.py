@@ -11,6 +11,8 @@ import math
 from woodplan import Design, Material, Part, fmt_in
 from woodplan.finishes import species as wood
 
+CATEGORY = "Home"
+
 PARAMS = {
     "rail_spacing": 10.5,   # outside to outside of the side rails; records (12-3/8") overhang them
     "inner_length": 7.0,    # between the lip and the back stop; about 50 LPs

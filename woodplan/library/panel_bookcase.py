@@ -11,6 +11,8 @@ decorative, so with them the middle rail is left out.
 from woodplan import Design, Material, Part, fmt_in, rounded_profile
 from woodplan.finishes import STEEL_DENSITY, plywood_for, species as wood
 
+CATEGORY = "Home"
+
 PARAMS = {
     "width": 32.0,       # outside, side to side
     "height": 60.0,

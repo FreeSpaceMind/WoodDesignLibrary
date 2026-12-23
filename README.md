@@ -48,6 +48,7 @@ automatically. A design module defines:
 - `PARAMS`: default parameter values (overridable with `--set`)
 - `build(**params) -> Design`
 - `details(design)` (optional): enlarged detail views for the assembly sheet
+- `CATEGORY` (optional): `"Home"`, `"Shop"` or `"Jigs"`; the library page groups designs under these, with filter chips. Any other name gets its own group after them.
 - `VARIANTS` (optional): ready-made versions for the web page, `{key: (label, {param: value})}`.
   `build --all` builds each one; the page shows a version picker and loads a version's data
   (`build/variants/<design>--<key>.js`) only when it is picked. `project.html` carries its

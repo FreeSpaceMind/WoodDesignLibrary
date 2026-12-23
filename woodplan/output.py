@@ -403,6 +403,10 @@ PAGE_CSS = """
   #home h2 { border: none; margin: 4px 0 4px; font-size: 22px; }
   .search { margin: 10px 0 20px; padding: 8px 12px; width: 320px; max-width: 100%; border: 1px solid var(--line); border-radius: 6px; }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 18px; }
+  .cats { display: flex; flex-wrap: wrap; gap: 6px; margin: -8px 0 14px; } .cats:empty { display: none; }
+  .chip { border: 1px solid var(--line); background: #fff; border-radius: 16px; padding: 4px 14px; font-size: 13px; cursor: pointer; }
+  .chip.on { background: var(--ink); color: #fff; border-color: var(--ink); }
+  h3.cat { font-size: 16px; margin: 22px 0 10px; } h3.cat:first-child { margin-top: 4px; } h3.cat .muted { font-weight: normal; font-size: 13px; }
   .grid .card { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; cursor: pointer; background: #fff;
           transition: box-shadow .15s, transform .15s; display: flex; flex-direction: column; }
   .grid .card:hover { box-shadow: 0 4px 14px rgba(0,0,0,.12); transform: translateY(-2px); }
@@ -658,13 +662,28 @@ function setupStainUI() {
 }
 
 // ------------------------------------------------------------- library
+// Categories, in this order; a design's module sets CATEGORY.
+const CATS = [['Home', 'Furniture and home'], ['Shop', 'Shop furniture and storage'], ['Jigs', 'Jigs and workholding']];
+let homeCat = '';
+function renderCats() {
+  const have = new Set(LIB.map((d) => d.category || 'Other'));
+  const cats = CATS.filter(([k]) => have.has(k)).concat([...have].filter((k) => !CATS.some(([c]) => c === k)).map((k) => [k, k]));
+  if (cats.length < 2) { $('#cats').innerHTML = ''; return cats; }
+  $('#cats').innerHTML = [['', 'All']].concat(cats).map(([k]) => `<button class="chip${k === homeCat ? ' on' : ''}" data-cat="${k}">${k || 'All'}</button>`).join('');
+  for (const b of document.querySelectorAll('#cats .chip')) b.onclick = () => { homeCat = b.dataset.cat; renderHome($('#search').value); };
+  return cats;
+}
 function renderHome(filter = '') {
   const f = filter.toLowerCase();
-  $('#grid').innerHTML = LIB.filter((d) => (d.title + ' ' + d.description + ' ' + d.species).toLowerCase().includes(f))
-    .map((d) => `<div class="card" data-id="${d.id}"><div class="thumb">${d.thumb}</div><div class="body">
+  const cats = renderCats();
+  const hits = LIB.filter((d) => (d.title + ' ' + d.description + ' ' + d.species + ' ' + (d.category || '')).toLowerCase().includes(f)
+    && (!homeCat || (d.category || 'Other') === homeCat));
+  const groups = cats.length < 2 ? [[null, hits]] : cats.map(([k, label]) => [label, hits.filter((d) => (d.category || 'Other') === k)]).filter(([, ds]) => ds.length);
+  $('#grid').innerHTML = groups.map(([label, ds]) => (label ? `<h3 class="cat">${label} <span class="muted">${ds.length}</span></h3>` : '')
+    + '<div class="grid">' + ds.map((d) => `<div class="card" data-id="${d.id}"><div class="thumb">${d.thumb}</div><div class="body">
       <h3>${d.title}</h3><p>${d.description}</p>
       <div class="tags">${(d.tags?.joinery || []).map((t) => `<span class="tag">${t}</span>`).join('')}${(d.tags?.tools || []).map((t) => `<span class="tag tool">${t}</span>`).join('')}</div>
-      <div class="facts">${d.size} · ~${d.weight} lb · ${d.nparts} parts${d.species ? ' · ' + d.species : ''}${(d.variants || []).length > 1 ? ' · ' + d.variants.length + ' versions' : ''}</div></div></div>`).join('')
+      <div class="facts">${d.size} · ~${d.weight} lb · ${d.nparts} parts${d.species ? ' · ' + d.species : ''}${(d.variants || []).length > 1 ? ' · ' + d.variants.length + ' versions' : ''}</div></div></div>`).join('') + '</div>').join('')
     || '<p class="muted">No designs match.</p>';
   for (const c of document.querySelectorAll('#grid .card')) c.onclick = () => go(c.dataset.id, '3d', 'default');
 }
@@ -903,7 +922,7 @@ def site_html(payloads: list[dict], title: str = "Design Library", inline_varian
 <span id="variant-label" class="print-only meta"></span></header>
 
 <main id="home" class="hidden"><h2>Design library</h2><div class="muted">{len(payloads)} design{'s' if len(payloads) != 1 else ''}. Tap one to open it.</div>
-<input id="search" class="search" placeholder="Search designs, e.g. lamp, oak"><div id="grid" class="grid"></div></main>
+<input id="search" class="search" placeholder="Search designs, e.g. lamp, oak"><div id="cats" class="cats"></div><div id="grid"></div></main>
 
 <section id="tab-3d" class="tab"><div id="view"></div>
 <div id="controls" class="panel">

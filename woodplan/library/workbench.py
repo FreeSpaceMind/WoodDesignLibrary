@@ -13,6 +13,8 @@ import math
 from woodplan import Design, Material, Part, fmt_in
 from woodplan.finishes import species as wood
 
+CATEGORY = "Shop"
+
 PARAMS = {
     "length": 48.0,      # the top panel: 48, 72 or 96 (the panel lengths stores sell)
     "height": 36.0,

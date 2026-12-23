@@ -12,6 +12,8 @@ import math
 from woodplan import Design, Material, Part, fmt_in
 from woodplan.finishes import species as wood
 
+CATEGORY = "Shop"
+
 PARAMS = {
     "height": 21.0,      # to the top: about knee height (21" suits someone 6' tall)
     "length": 30.0,      # the top

@@ -11,6 +11,8 @@ import math
 from woodplan import Design, Material, Part, fmt_in
 from woodplan.finishes import species as wood
 
+CATEGORY = "Home"
+
 PARAMS = {
     "glass_width": 8.0,      # the glass (and backing) you buy: the frame is sized from it
     "glass_height": 10.0,

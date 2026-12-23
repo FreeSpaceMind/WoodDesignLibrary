@@ -8,6 +8,8 @@ close (the picture frame's) get fixed: a few thousandths at a time. A cleat unde
 from woodplan import Design, Material, Part, fmt_in
 from woodplan.finishes import plywood_for, species as wood
 
+CATEGORY = "Jigs"
+
 PARAMS = {
     "length": 18.0,        # along the runway: the plane's travel
     "bed_width": 9.5,      # where the work lies

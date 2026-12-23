@@ -10,6 +10,8 @@ import math
 from woodplan import Design, Material, Part, fmt_in
 from woodplan.finishes import plywood_for, species as wood
 
+CATEGORY = "Jigs"
+
 PARAMS = {
     "arm_length": 9.0,         # along the inside of each arm: how much of the frame's edges it carries
     "plate_height": 10.0,      # taller holds a bigger frame steadier

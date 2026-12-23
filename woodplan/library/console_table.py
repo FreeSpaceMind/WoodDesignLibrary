@@ -9,6 +9,8 @@ import math
 from woodplan import Design, Material, Part, fmt_in
 from woodplan.finishes import species as wood
 
+CATEGORY = "Home"
+
 PARAMS = {
     "length": 72.0,          # top length; the frame follows
     "height": 30.0,

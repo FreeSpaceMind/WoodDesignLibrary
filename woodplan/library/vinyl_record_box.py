@@ -9,6 +9,8 @@ import math
 from woodplan import Design, Material, Part, fmt_in
 from woodplan.finishes import plywood_for, species as wood
 
+CATEGORY = "Home"
+
 PARAMS = {
     "inner_width": 13.25,    # LP jackets are 12-3/8" square; this leaves room for outer sleeves
     "inner_length": 15.0,    # front to back inside; about 1/8" per record in a sleeve

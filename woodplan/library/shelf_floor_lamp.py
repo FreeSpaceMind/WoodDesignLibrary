@@ -8,6 +8,8 @@ front and back aprons (a housed lap), so it needs no screws.
 from woodplan import Design, Material, Part, fmt_in
 from woodplan.finishes import plywood_for, species as wood
 
+CATEGORY = "Home"
+
 PARAMS = {
     "width": 11.0,           # outside width = depth (square footprint)
     "frame_height": 46.0,    # top of the wooden tower

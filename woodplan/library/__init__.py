@@ -2,6 +2,7 @@
 
 A design module defines:
   PARAMS              dict of default parameter values (the CLI can override them with --set)
+  CATEGORY            optional: "Home", "Shop" or "Jigs", for grouping on the library page
   build(**params)     returns a woodplan.Design
   details(design)     optional: enlarged detail views for the assembly sheet
 Its docstring's first line is the one-line description shown by `woodplan list`.

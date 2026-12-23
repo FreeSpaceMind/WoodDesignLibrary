@@ -22,6 +22,8 @@ from woodplan.finishes import STEEL_DENSITY, plywood_for, species as wood
 # Match these to your joiner.
 TENON_T, TENON_W, INTO_BAND, INTO_END = 0.25, 1.5, 0.5, 1.0
 
+CATEGORY = "Home"
+
 PARAMS = {
     "footprint": 11.0,        # base is footprint x footprint
     "pivot_low": 52.0,        # height of the boom pin at the lowest setting

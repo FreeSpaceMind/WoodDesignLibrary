@@ -10,6 +10,8 @@ ends), it's the guide for long rips, and the router's straightedge when trimming
 from woodplan import Design, Material, Part, fmt_in
 from woodplan.finishes import species as wood
 
+CATEGORY = "Jigs"
+
 PARAMS = {
     "length": 30.0,     # the fence: the longest cut it guides, plus room for clamps
     "head_length": 12.0,
