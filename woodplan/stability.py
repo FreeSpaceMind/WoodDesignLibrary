@@ -51,6 +51,7 @@ class Report:
     top: float
     loads: list = field(default_factory=list)   # (label, lb to tip, or None if it can't)
     missing: list = field(default_factory=list)  # materials with no density/weight
+    wall: bool = False                           # wall-mounted: no tipping check
 
     @property
     def stable(self) -> bool:
@@ -76,6 +77,8 @@ def analyze(design: Design) -> Report:
         total += w
         mx, my, mz = mx + w * c[0], my + w * c[1], mz + w * c[2]
     cg = (mx / total, my / total, mz / total)
+    if design.wall_mounted:
+        return Report(total, cg, [], 0.0, 0.0, 0.0, [], sorted(missing), wall=True)
 
     floor = [pt[:2] for p in design.parts if p.bounds(2)[0] < 0.01 for pt in p.points(12) if pt[2] < 0.01]
     fp = hull(floor)
@@ -99,7 +102,12 @@ def analyze(design: Design) -> Report:
 
 def report_md(r: Report) -> str:
     out = [f"- **Weight:** about {r.weight:.0f} lb"
-           + (f" (not counting {', '.join(r.missing)})" if r.missing else ""),
+           + (f" (not counting {', '.join(r.missing)})" if r.missing else "")]
+    if r.wall:
+        out.append("- **Wall-mounted:** screwed to the studs, so there's nothing to tip. What it holds is limited by "
+                   "the screws and the rails, not by balance.")
+        return "\n".join(out)
+    out += [
            f"- **Centre of gravity:** {r.cg[2]:.0f}\" above the floor, {r.cg_margin:.1f}\" inside the nearest edge of the footprint"]
     if not r.stable:
         out.append("- **UNSTABLE: the centre of gravity is outside the footprint. It will fall over on its own.**")

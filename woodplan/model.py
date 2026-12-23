@@ -359,6 +359,7 @@ class Design:
     notes: list = field(default_factory=list)      # design notes / safety / options
     height_marks: list = field(default_factory=list)  # (z, label) shown on the front elevation
     load_points: list = field(default_factory=list)   # (label, (x, y, z)): how hard a pull here tips it
+    wall_mounted: bool = False   # hangs on a wall: the stability report gives the weight, no tipping check
     tools: list = field(default_factory=list)      # (tool, what it's used for, optional)
     phases: list = field(default_factory=list)     # (index of the first step, heading), see phase()
     spares: list = field(default_factory=list)     # parts you make that aren't in the assembly, see spare()

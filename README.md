@@ -189,6 +189,7 @@ to `--stain` at build time.
 - `design.add_tool(tool, use)` lists the tools needed (`optional=True` for one that helps but has a
   way round it, listed under Helpful); `design.load_points` names points
   (e.g. a hanging shade) for the tip-over check.
+- `design.wall_mounted = True` for something screwed to the wall (the tool wall): the stability report gives the weight and skips the tip-over check.
 
 ## Weight and stability
 

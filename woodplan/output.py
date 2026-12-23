@@ -237,7 +237,8 @@ def _instructions_html(p: Plan) -> str:
     html += ["<h2>Finish</h2><ul>"] + [f"<li>{_inline(n)}</li>" for n in p.finish_notes] + ["</ul>"]
     stab_lines = [ln[2:] for ln in stability.report_md(p.stab).splitlines() if ln.startswith("- ")]
     html += ["<h2>Weight and stability</h2><ul>"] + [f"<li>{_inline(s)}</li>" for s in stab_lines] + ["</ul>"]
-    html.append("<p class=muted>Static estimates. Anything under about 5 lb deserves an anti-tip strap or a heavier base.</p>")
+    if not p.stab.wall:
+        html.append("<p class=muted>Static estimates. Anything under about 5 lb deserves an anti-tip strap or a heavier base.</p>")
     if p.checks:
         icon = {"ok": "<span class='ck ok'>&#10003;</span>", "warn": "<span class='ck warn'>!</span>",
                 "info": "<span class='ck info'>i</span>"}
