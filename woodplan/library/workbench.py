@@ -1,7 +1,9 @@
 """Workbench: a long, narrow bench for small-parts work, with two tool shelves underneath.
 
-A 3/4" x 18" edge-glued panel top on a 2x4 frame, all home-center stock, screwed and glued. The top
-overhangs the frame at the front and ends for clamping, and is held down with figure-8 fasteners so
+A 3/4" x 18" edge-glued panel top on a 2x4 frame, all home-center stock, screwed and glued. The front
+apron is flush with the top, so the frame and shelves use the full 18" depth; clamp through the top and
+apron together (a clamp needs about 4-1/4" plus the work). The top overhangs the ends for short
+clamps. It's held down with figure-8 fasteners so
 the panel can move across its width with the seasons (glue or tight screws would crack it). Two
 slatted 1x6 shelves: the lower one is tall enough for a knocked-down sawbench (its two frames lying
 flat, its top on them); the upper one is for hand tools.
@@ -14,7 +16,7 @@ from woodplan.finishes import species as wood
 PARAMS = {
     "length": 48.0,      # the top panel: 48, 72 or 96 (the panel lengths stores sell)
     "height": 36.0,
-    "front_overhang": 2.5,   # for clamping
+    "front_overhang": 0.0,   # flush: clamp through the top and the front apron
     "end_overhang": 3.0,
     "species": "Douglas fir",    # the frame
     "top_species": "Pine",       # the edge-glued panel and shelf slats
@@ -40,8 +42,9 @@ def build(length, height, front_overhang, end_overhang, species, top_species):
         raise ValueError("length 48, 72 or 96: the lengths edge-glued panels come in, so the top needs no cut")
     if not 30 <= H <= 40:
         raise ValueError("height 30\" to 40\"")
-    if not 1.5 <= OH <= 4:
-        raise ValueError("front overhang 1-1/2\" to 4\": enough for a clamp's jaw, not so much it tips forward")
+    if not (OH == 0 or 1.5 <= OH <= 4):
+        raise ValueError("front overhang 0 (flush) or 1-1/2\" to 4\": enough for a clamp's jaw, not so much it tips "
+                         "forward")
     if not 2 <= EO <= 6:
         raise ValueError("end overhang 2\" to 6\"")
     leg_h = H - T1
@@ -65,7 +68,7 @@ def build(length, height, front_overhang, end_overhang, species, top_species):
                      "two slatted tool shelves, room underneath for a knocked-down sawbench."),
         species=sp.name, stain="Clear",
         params=dict(size=f"{fmt_in(L)} x 18\" x {fmt_in(H)} high", top="3/4\" x 18\" edge-glued panel",
-                    overhang=f"{fmt_in(OH)} front, {fmt_in(EO)} ends",
+                    overhang=(f"{fmt_in(OH)} front, " if OH else "flush front, ") + f"{fmt_in(EO)} ends",
                     shelves=f"{fmt_in(az - s2)} and {fmt_in(mid[0] - s1)} clear", legs=6 if middle else 4),
     )
     d.add_material(Material("panel", f"3/4\" x 18\" edge-glued {tp.name.lower()} panel", "board", T1, D,
@@ -111,7 +114,8 @@ def build(length, height, front_overhang, end_overhang, species, top_species):
                 d.add(Part("Slat", (x0 + i * (W6 + g), OH, z), (W6, fd, T1), "1x6", tag=f"{lv} {n_slats}", grain="y",
                            group=f"{lv} shelf", notes="Across the shelf rails, two screws at each end."))
     d.add(Part("Top", (0, 0, leg_h), (L, D, T1), "panel", grain="x", group="top",
-               notes=f"Overhangs {fmt_in(OH)} at the front and {fmt_in(EO)} at the ends for clamping. Figure-8 "
+               notes=(f"Overhangs {fmt_in(OH)} at the front and " if OH else "Flush at the front and back; overhangs ")
+                     + f"{fmt_in(EO)} at the ends for clamping. Figure-8 "
                      "fasteners only: no glue, so it can move across its width."))
 
     d.screws("Leg", "End rail", n=2, length=3.0)
@@ -167,8 +171,8 @@ def build(length, height, front_overhang, end_overhang, species, top_species):
     d.step("**Recess the figure-8s** into the tops of the aprons, end rails and cross members with the Forstner "
            "bit, so they sit flush. Screw each down into its rail.", focus=["Apron/front"], zoom="recess",
            hardware=[("Figure-8 fasteners", count("fig8"))])
-    d.step(f"**Fit the top:** lay it on, {fmt_in(OH)} over the front and {fmt_in(EO)} over each end, flush at the "
-           "back, and screw up through the fasteners into it with short screws. No glue.", add=["Top"],
+    d.step(f"**Fit the top:** lay it on, " + (f"{fmt_in(OH)} over the front, " if OH else "flush with the front apron, ")
+           + f"{fmt_in(EO)} over each end, flush at the back, and screw up through the fasteners into it with short screws. No glue.", add=["Top"],
            explode=(0, 0, 4))
     d.step("**Finish** with two coats of oil or wipe-on poly on the top, and wax if you like: glue drips pop off it.",
            picture=False)
@@ -184,8 +188,10 @@ def build(length, height, front_overhang, end_overhang, species, top_species):
 
     d.height_marks = [(s1, "lower shelf"), (s2, "upper shelf"), (H, "top")]
     d.notes = [
-        "Free-standing and narrow, so it's light to move but can tip if you lean hard on the front overhang or "
-        "push it sideways. Heavy tools on the lower shelf help; screwing the back apron to a wall stud makes it "
+        "Clamping: through the top and front apron together, anywhere but the 3-1/2\" at each leg. That takes "
+        "4-1/4\" plus the work, so 6\" F-clamps or quick-grips; small clamps go on the end overhangs. The flush "
+        "front also takes a board clamped against it for edge work.",
+        "Free-standing and narrow, so it's light to move but can tip if you push it hard sideways. Heavy tools on the lower shelf help; screwing the back apron to a wall stud makes it "
         "solid where it lives.",
         "The top is a solid-wood panel: it grows and shrinks across its 18\" with the seasons. The figure-8s let it; "
         "glue or tight screws through it would crack it.",
