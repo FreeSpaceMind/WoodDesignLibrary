@@ -1,19 +1,19 @@
-"""Saw guide: a plywood T-square that hooks over a panel's edge and guides a handsaw square across it.
+"""Saw guide: a 1x4 T-square that hooks over a panel's edge and guides a handsaw square across it.
 
-A straight plywood fence with a head screwed square under one end. Hook the head over the panel's
+A straight 1x4 fence with a 1x4 head screwed square under one end. No ripping: two crosscuts and it's
+made, as long as the board is straight. Hook the head over the panel's
 edge, line the fence up with the cut line, clamp it, and saw with the saw's blade against the fence:
 the cut comes out straight and square without marking it twice. It's wood, so a Japanese saw's set
 teeth only score it instead of dulling on aluminium. Without the head (just the fence, clamped at both
 ends), it's the guide for long rips, and the router's straightedge when trimming to a line.
 """
 from woodplan import Design, Material, Part, fmt_in
-from woodplan.finishes import plywood_for
+from woodplan.finishes import species as wood
 
 PARAMS = {
     "length": 30.0,     # the fence: the longest cut it guides, plus room for clamps
-    "fence_width": 3.5,
     "head_length": 12.0,
-    "species": "Birch",
+    "species": "Poplar",   # stable and hard enough for the saw plate; hard maple is better still
 }
 
 VARIANTS = {
@@ -22,36 +22,34 @@ VARIANTS = {
 }
 
 T = 0.75
-HEAD_W = 3.0
+W = FW = HEAD_W = 3.5      # 1x4
 
 
-def build(length, fence_width, head_length, species):
-    ply = plywood_for(species)
-    L, FW, HL = length, fence_width, head_length
+def build(length, head_length, species):
+    sp = wood(species)
+    L, HL = length, head_length
     if not 18 <= L <= 60:
         raise ValueError("length 18\" to 60\"")
-    if not 2.5 <= FW <= 6:
-        raise ValueError("fence width 2-1/2\" to 6\"")
     if not FW + 3 <= HL <= 24:
         raise ValueError(f"head {fmt_in(FW + 3)} to 24\": it must reach well past the fence to register")
     d = Design(
         title="Saw Guide",
-        description=(f"{fmt_in(L)} plywood T-square for straight, square handsaw crosscuts in panels; the fence alone "
+        description=(f"{fmt_in(L)} {sp.name.lower()} 1x4 T-square for straight, square handsaw crosscuts in panels; the fence alone "
                      "is a rip guide and a router straightedge."),
-        species=ply.name, stain="Clear",
+        species=sp.name, stain="Clear",
         params=dict(fence=f"{fmt_in(L)} x {fmt_in(FW)}", head=f"{fmt_in(HL)} x {fmt_in(HEAD_W)}",
                     cuts=f"panels up to about {fmt_in(L - 6)} across"),
     )
-    sheet = (48, 24) if L <= 46 else (96, 24)
-    d.add_material(Material("ply", f"3/4\" {ply.name.lower()}", "sheet", T, sheet=sheet,
-                            color=ply.color, density=ply.density,
-                            notes=f"An offcut {fmt_in(sheet[1])} x {fmt_in(sheet[0])} is plenty, with a factory edge"))
+    d.add_material(Material("1x4", f"1x4 {sp.name} S4S", "board", T, W, lengths=(48, 72, 96),
+                            color=sp.color, density=sp.density,
+                            notes="The straightest one in the rack: sight down both edges, and check the face isn't "
+                                  "cupped. Select or clear grade, not common pine."))
     # x along the fence, y across it (the saw runs along y = 0, the guiding edge), z up. The head hangs
     # under the fence's left end, flush with the guiding edge, and reaches back past it.
-    d.add(Part("Fence", (0, 0, T), (L, FW, T), "ply", grain="x",
-               notes="The edge at the front is the guiding edge: a factory edge of the sheet, dead straight. "
-                     "Mark it and never cut it."))
-    d.add(Part("Head", (0, 0, 0), (HEAD_W, HL, T), "ply", grain="y",
+    d.add(Part("Fence", (0, 0, T), (L, FW, T), "1x4", grain="x",
+               notes="The edge at the front is the guiding edge: the straighter of the board's two edges, checked "
+                     "(see the steps). Mark it and never cut it."))
+    d.add(Part("Head", (0, 0, 0), (HEAD_W, HL, T), "1x4", grain="y",
                notes="Glued and screwed under the fence's end, exactly square to the guiding edge, flush with it."))
     d.screws("Fence", "Head", n=4, length=1.25)
     d.glue("Fence", "Head")
@@ -71,14 +69,18 @@ def build(length, fence_width, head_length, species):
     d.add_hardware("#8 x 1-1/4\" flat-head wood screws", 4, "Fence to head, countersunk, well back from the guiding edge")
     d.add_hardware("Wood glue (PVA)", 1)
     d.add_hardware("Clamps (F-style or quick-grip), 6\" or more", 2, "One at each end when cutting")
-    d.add_tool("Ryoba or other handsaw", "Cutting the parts (keep the factory edge for the fence)")
+    d.add_tool("Ryoba or other handsaw", "Two crosscuts")
+    d.add_tool("Hand plane, or router with a flush-trim bit", "Only if the edge needs straightening", optional=True)
     d.add_tool("Framing square, or a known-square drafting triangle", "Setting the head square")
     d.add_tool("Drill with a countersink bit", "Screw holes")
 
     d.phase("Make it")
-    d.step(f"**Cut the fence from a factory edge.** Rip a strip {fmt_in(FW)} wide keeping one factory edge: that edge "
-           f"guides the saw, so mark it and never cut it. Crosscut it to {fmt_in(L)}. Cut the head {fmt_in(HEAD_W)} x "
-           f"{fmt_in(HL)} from the offcut.", focus=["Fence", "Head"], marks=False)
+    d.step("**Check the edge is straight.** Lay the 1x4 on a flat surface, draw a line along one edge, flip the board "
+           "end for end and draw again from the same two end marks. Any gap between the lines is twice the bow. Pick "
+           "the straighter edge as the guiding edge and mark it. If neither is within about 1/32\", straighten it with "
+           "a hand plane, or a flush-trim router bit run against something known-straight.", picture=False)
+    d.step(f"**Crosscut the fence {fmt_in(L)} and the head {fmt_in(HL)}** from the same board.",
+           focus=["Fence", "Head"], marks=False)
     d.step("**Glue and screw the head under one end,** flush with the guiding edge and dead square to it: hold a "
            "framing square against both while the glue grabs, then drive the screws, well back from the guiding "
            "edge.", add=["Fence", "Head"], explode=(0, 0, 2), hardware=[("Screws", 4), ("Wood glue", 1)])
@@ -97,6 +99,7 @@ def build(length, fence_width, head_length, species):
     d.notes = [
         "The head registers off the panel's edge, so the cut is only as square as that edge. On a factory edge, "
         "or one you've trimmed straight, it's square.",
+        "Store it flat or hanging, not leaned in a corner, so it doesn't take a bow; recheck the edge now and then.",
         "Japanese saws cut on the pull: put the fence on the side you keep and stand so the pull brings the saw "
         "along it.",
     ]
