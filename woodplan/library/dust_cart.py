@@ -41,7 +41,7 @@ def build(vac, bucket, cyclone_h, caster_height, species):
     stop_y = box_d + CLR                      # the front bucket rest behind it is its stop
     by0 = stop_y + TH
     by1 = by0 + gap
-    D = by1 + TH                              # the back collar end, flush with the back posts
+    D = by1                                   # the gate goes on outside the back posts
     if D < vl + 2.0:
         raise ValueError("the vac is longer than the cart: check `vac`")
     zf = z0 + TH + T1                         # floor slats' top: the vac stands here
@@ -82,14 +82,12 @@ def build(vac, bucket, cyclone_h, caster_height, species):
     for side, x in (("left", 0.0), ("right", W - W4)):
         d.add(Part("Base side", (x, 0, z0), (W4, D, TH), "2x4", tag=side, grain="y", **g,
                    notes="Flat. The casters screw under its ends."))
-    for end, y in (("front", 0.0), ("back", D - W4)):
-        d.add(Part("Base end", (W4, y, z0), (W - 2 * W4, W4, TH), "2x4", tag=end, grain="x", **g,
-                   notes="Flat, between the sides; screwed through the sides into its ends."))
     n = 3
     sg = (D - n * W6) / (n - 1)
     for i in range(n):
         d.add(Part("Floor slat", (0, i * (W6 + sg), z0 + TH), (W, W6, T1), "1x6", tag=str(i + 1), grain="x",
-                   group="floor"))
+                   group="floor", notes="Two screws into each base side: the slats tie the base together and keep "
+                                        "it square."))
     post_h = top - z0 - TH
     for tag, x, y in (("front left", 0, 0), ("front right", W - TH, 0), ("back left", 0, D - W4),
                       ("back right", W - TH, D - W4)):
@@ -105,14 +103,12 @@ def build(vac, bucket, cyclone_h, caster_height, species):
                    notes=f"On edge inside the posts: the two leave {fmt_in(gap)} for the bucket."))
     d.add(Part("Collar end", (2 * TH, stop_y, collar[0]), (gap, TH, W4), "2x4", tag="front", grain="x",
                thick="y", **g, notes="Between the collar sides: the bucket's front stop."))
-    pin_z = collar[0] + W4 / 2
-    d.add(Part("Gate", (2 * TH, by1, collar[0]), (gap, TH, W4), "2x4", grain="x", thick="y", group="gate",
-               notes="The back of the collar and the handle. Two pins through the back posts and collar sides "
-                     "hold it; pull them and it lifts out, and the bucket slides out the back."))
+    d.add(Part("Gate", (0, D, collar[0]), (W, TH, W4), "2x4", grain="x", thick="y", group="gate",
+               notes="Across the back posts' back edges: the back of the collar and the handle. A pin through each "
+                     "end into the post holds it; pull them and it comes off, and the bucket slides out the back."))
     sw = W - 2 * TH
     sl = dict(group="shelf")
-    mid = (by0 + by1) / 2 - W4 / 2
-    for tag, y in (("front", stop_y), ("middle", mid), ("back", by1 - W4)):
+    for tag, y in (("front", stop_y), ("back", by1 - W4)):
         d.add(Part("Bucket rest", (TH, y, zr), (sw, W4, TH), "2x4", tag=tag, grain="x", **sl,
                    notes="Flat across the shelf rails. The front one is also the box's stop." if tag == "front"
                    else "Flat across the shelf rails."))
@@ -149,7 +145,6 @@ def build(vac, bucket, cyclone_h, caster_height, species):
         d.add(Part("Caster", (cx - 1.75, cy - 1.0, 0), (3.5, 2.0, z0), "caster", tag=tag, grain="x", thick="y",
                    shape="prism", profile=[(round(u, 4), round(v, 4)) for u, v in prof], group="casters"))
 
-    d.screws("Base side", "Base end", n=2, length=3.0)
     d.screws("Base side", "Post", n=2, length=3.0)
     d.screws("Lower rail", "Post", n=2, length=1.5)
     d.screws("Shelf rail", "Post", n=2, length=3.0)
@@ -164,7 +159,6 @@ def build(vac, bucket, cyclone_h, caster_height, species):
     d.glue("Box side", "Box end")
     d.glue("Box bottom", "Box side")
     d.glue("Box bottom", "Box end")
-    d.glue("Base side", "Base end")
     longs = sum(1 for j in d.joints if j["kind"] == "screw"
                 and sum((p - q) ** 2 for p, q in zip(j["a"], j["b"])) ** 0.5 > 2.5)
     shorts = sum(1 for j in d.joints if j["kind"] == "screw") - longs
@@ -187,7 +181,7 @@ def build(vac, bucket, cyclone_h, caster_height, species):
     d.add_hardware("#10 x 3\" construction screws", longs, "Base, posts, rails and collar")
     d.add_hardware("#8 x 1-1/2\" wood screws", shorts, "Slats, lower rails, side board and box")
     d.add_hardware("#10 x 3/4\" pan-head screws or lag screws", 16, "Casters, four each")
-    d.add_hardware("Wood glue (PVA)", 1, "Base frame and box")
+    d.add_hardware("Wood glue (PVA)", 1, "The box")
     d.add_hardware("Paste wax", 1, "Under the box and on the shelf rails it slides on")
     d.add_hardware("Self-adhesive felt strip", 1, "Optional: inside the collar if the bucket rattles")
     d.add_hardware("Oneida Dust Deputy 2.5 cyclone, with a 5-gallon bucket and lid", 1,
@@ -196,19 +190,19 @@ def build(vac, bucket, cyclone_h, caster_height, species):
     d.add_hardware("2-1/2\" cuffed vac hose, 6' or more", 1, "Cyclone inlet to the tool: the router table fence's "
                    "port is 2-1/2\"")
     d.add_hardware("3/8\" x 5\" hitch pins, or 3/8\" bolts with wing nuts", 2,
-                   "The gate. Tie each to its post with a cord so it can't wander")
+                   "Through the gate into the back posts. Tie each to its post with a cord so it can't wander")
     d.add_hardware("Hose and cord hooks", 3, "Two on the back posts; one on the front left post for the short vac hose")
     d.add_tool("Ryoba or other handsaw, with the saw guide", "Square crosscuts")
     d.add_tool("Drill, countersink and a 1\" spade or Forstner bit", "Screw holes; the box's hand hole")
-    d.add_tool("3/8\" drill bit, 6\" long", "The gate's pin holes, through post, collar side and into the gate")
+    d.add_tool("3/8\" drill bit", "The gate's pin holes, through the gate and 3\" into each back post")
     d.add_tool("Jigsaw or coping saw", "Between the hand hole's ends")
     d.add_tool("Square and clamps", "Holding the frame square while you screw it")
 
     d.phase("Cut")
     d.step(f"**Cut the 2x4s:** base sides, shelf rails and collar sides {fmt_in(D)}, two of each; four posts "
-           f"{fmt_in(post_h)}; base ends {fmt_in(W - 2 * W4)}; a collar end and the gate, {fmt_in(gap)}; three bucket "
+           f"{fmt_in(post_h)}; a collar end {fmt_in(gap)}; the gate {fmt_in(W)}; two bucket "
            f"rests {fmt_in(sw)}.",
-           focus=["Base side/left", "Post/front left", "Base end/front", "Collar end", "Gate", "Bucket rest/front"],
+           focus=["Base side/left", "Post/front left", "Collar end", "Gate", "Bucket rest/front"],
            marks=False)
     d.step(f"**Cut the 1x6s:** three floor slats {fmt_in(W)}, two lower rails and the "
            f"side board {fmt_in(D)}; for the box, two bottoms {fmt_in(box_w)}, four sides {fmt_in(box_d)} and four "
@@ -216,24 +210,23 @@ def build(vac, bucket, cyclone_h, caster_height, species):
            focus=["Floor slat/1", "Lower rail/left", "Box bottom/front", "Box side/lower left",
                   "Box end/upper front"], marks=False)
     d.phase("Frame")
-    d.step("**Base frame:** ends between the sides, flat, glued and screwed through the sides with 3\" screws. Check "
-           "the diagonals. Screw the floor slats across it, with even gaps.", add=["Base side", "Base end", "Floor slat"])
+    d.step(f"**Base:** lay the two base sides flat and parallel, {fmt_in(W)} apart outside to outside. Screw the floor "
+           "slats across them, one flush with each end and one in the middle, two screws into each side. Check the "
+           "diagonals match before the last screws.", add=["Base side", "Floor slat"])
     d.step("**Casters** under the base sides' ends, 2\" in, the braked pair at the front. Then stand the posts on "
            "the corners, wide faces to the sides, and screw up into each from below.", add=["Caster", "Post"],
            view="under")
     d.step(f"**Rails:** the 1x6 lower rails on the floor slats inside the posts; the 2x4 shelf rails on edge, their "
            f"bottoms {fmt_in(rail_lo - zf)} above the floor (a spacer stick makes it quick). Check the posts stay "
            "square as you go.", add=["Lower rail", "Shelf rail"])
-    d.step(f"**Bucket rests:** three 2x4s flat across the shelf rails, screwed down with 3\" screws: the front one "
-           f"{fmt_in(stop_y)} from the front (it stops the box), the back one flush with the back, the third midway. "
+    d.step(f"**Bucket rests:** two 2x4s flat across the shelf rails, screwed down with 3\" screws: the front one "
+           f"{fmt_in(stop_y)} from the front (it stops the box), the back one flush with the back. The bucket's foot bridges the gap between them. "
            "The open front stretch of the shelf rails is the box's runway.", add=["Bucket rest"])
     d.step(f"**Collar:** the collar sides on edge inside the posts, their tops {fmt_in(collar[1] - zs)} above the "
            f"shelf, just under the bucket's rim; the front collar end between them, {fmt_in(gap)} from the back. Screw "
            "through the collar sides into its ends.", add=["Collar side", "Collar end"])
-    d.step(f"**Gate:** clamp the gate between the collar sides, flush with the back. From outside each back post, "
-           f"{fmt_in(pin_z - z0 - TH)} up its outside face and centred on the gate's thickness, drill 3/8\" through "
-           "the post and the collar side and 2\" into the gate's end. Drill all three at once so the holes line up. "
-           "Push the pins in: unclamp, and it's held.", add=["Gate"])
+    d.step(f"**Gate:** hold the gate across the back posts' back edges, flush with the collar sides' tops, and drill "
+           "3/8\" through it into the centre of each post, 3\" deep. Push the pins in.", add=["Gate"])
     d.phase("Box and power")
     d.step(f"**Box:** the two bottom boards side by side, the lower sides on them and the lower ends between, then the "
            f"upper course the same way, glued and screwed. Wax its underside and the shelf rails' tops, and "
