@@ -1,11 +1,11 @@
 """Router cart: a rolling plywood base that carries a benchtop router table at a comfortable height.
 
-Built around a Kreg PRS2100 benchtop router table, a compact router (Makita RT0701C) and a 4-gallon
-shop vac (DeWalt DXV04T). The cart is a plywood box on total-lock casters, as small as the router
-table's splayed feet allow: the vac stands in an open bay on the left, three drawers on the right
-hold bits, the router and accessories, and two lidded boxes sit inside the router table's stand,
-either side of the router. Saws hang on a rail across the back, the hose wraps on the left side,
-and an outlet strip and automatic vacuum switch go on the right.
+Built around a Kreg PRS2100 benchtop router table and a compact router (Makita RT0701C). The cart is
+a plywood box on total-lock casters, as small as the router table's splayed feet allow: an open bay
+with a fixed shelf on the left, three drawers on the right for bits, the router and accessories, and
+two lidded boxes inside the router table's stand, either side of the router. Saws hang on a rail
+across the back. Dust collection lives on its own cart (the Dust Cart): the router plugs into its
+automatic vacuum switch.
 
 The router table's stand dimensions are estimates from photos: measure yours (`stand_*` parameters)
 before cutting the stand boxes and foot blocks.
@@ -25,7 +25,6 @@ PARAMS = {
     "stand_top": (24.0, 16.0),     # its table top
     "stretcher_top": 4.25,     # top of the stand's lower stretchers, above its feet
     "apron_bottom": 13.25,     # underside of the stand's apron rails, above its feet
-    "vac": (13.0, 19.75, 15.25),   # shop vac width x length x height
     "species": "Birch",
 }
 
@@ -43,44 +42,44 @@ TENON_T, TENON_W, INTO_EDGE, INTO_FACE = 0.25, 1.0, 0.75, 0.375
 # Drawer openings, bottom to top: (label, opening height). The top one holds the bit block.
 DRAWERS = [("accessories", 6.25), ("router", 7.0), ("bits", 4.25)]
 BIT_HOLE = 9 / 32  # a loose fit for 1/4" shanks
+BAY = 14.0         # the open bay on the left, inside
+SHELF_AT = 9.0     # the bay's shelf: clear height below it
 
 
-def build(router_height, caster_height, stand_height, stand_feet, stand_top, stretcher_top, apron_bottom, vac,
-          species):
+def build(router_height, caster_height, stand_height, stand_feet, stand_top, stretcher_top, apron_bottom, species):
     ply = plywood_for(species)
     fw, fd = stand_feet
     tw, td = stand_top
-    vw, vl, vh = vac
     top_z = router_height - stand_height          # the cart top, where the router table's feet stand
-    W, D = math.ceil((fw + 0.5) * 4) / 4, math.ceil((max(fd, vl + 0.5) + 0.75) * 4) / 4
+    W, D = math.ceil((fw + 0.5) * 4) / 4, math.ceil((max(fd, SLIDE_L + 0.25) + 0.75) * 4) / 4
     case_d = D - TQ                                # sides, top and bottom; the back covers their back edges
     inner_h = top_z - caster_height - 2 * T
     if not 34 <= router_height <= 44:
         raise ValueError("router height 34\" to 44\": about 5-6\" below your elbow")
-    if inner_h < vh + 1.0:
-        raise ValueError(f"only {fmt_in(inner_h)} inside for a {fmt_in(vh)} vac: raise the router height or "
-                         "use smaller casters")
+    if inner_h < SHELF_AT + T + 5:
+        raise ValueError(f"only {fmt_in(inner_h)} inside: raise the router height or use smaller casters")
     drawers = list(DRAWERS)                        # the bottom drawer takes up whatever height is left
     drawers[0] = (drawers[0][0], inner_h - sum(h for _, h in DRAWERS[1:]))
     if drawers[0][1] < 4:
         raise ValueError("not enough height for three drawers: raise the router height")
 
-    bay = vw + 1.0                                 # vac bay, inside
+    bay = BAY                                      # open bay, inside
     div_x = T + bay
     dbay0, dbay1 = div_x + T, W - T                # drawer bay, inside
     dbay = dbay1 - dbay0
     if dbay < 9:
-        raise ValueError(f"drawer bay only {fmt_in(dbay)} wide: the vac takes too much of the width")
+        raise ValueError(f"drawer bay only {fmt_in(dbay)} wide: the open bay takes too much of the width")
     z0, zb, zt = caster_height, caster_height + T, top_z - T
 
     d = Design(
         title="Router Cart",
         description=(f"Rolling base for a benchtop router table, {fmt_in(W)} x {fmt_in(D)}: the table surface at "
-                     f"{fmt_in(router_height)}, a shop vac bay, three drawers and two boxes inside the table's stand."),
+                     f"{fmt_in(router_height)}, an open shelf bay, three drawers and two boxes inside the table's stand."),
         species=ply.name, stain="Clear",
         params=dict(footprint=f"{fmt_in(W)} W x {fmt_in(D)} D (saws on the back add about 2\")",
                     cart_top=f"{fmt_in(top_z)} high", router_table=f"{fmt_in(router_height)} high",
-                    vac_bay=f"{fmt_in(bay)} W x {fmt_in(inner_h)} H x {fmt_in(case_d)} D",
+                    shelf_bay=f"{fmt_in(bay)} W x {fmt_in(case_d)} D: {fmt_in(SHELF_AT)} and "
+                              f"{fmt_in(inner_h - SHELF_AT - T)} clear",
                     drawers=f"{fmt_in(dbay - 2 * SLIDE)} wide inside the slides; "
                             + ", ".join(f"{lab} {fmt_in(h)}" for lab, h in reversed(drawers)) + " openings"),
     )
@@ -104,20 +103,17 @@ def build(router_height, caster_height, stand_height, stand_feet, stand_top, str
     for tag, x in (("left", 0.0), ("right", W - T)):
         d.add(Part("Side", (x, 0, zb), (T, case_d, inner_h), "ply", tag=tag, grain="z", **case))
     d.add(Part("Divider", (div_x, 0, zb), (T, case_d, inner_h), "ply", grain="z",
-               notes="Between the vac bay and the drawers.", **case))
-    vent = [dict(type="slot", a=(1.0 + T + 1.5, h), b=(T + bay - 1.5, h), d=0.75,
-                 label="Vent slots behind the vac, 3/4\" wide") for h in (5.0, 8.0, 11.0)]
+               notes="Between the shelf bay and the drawers.", **case))
+    d.add(Part("Shelf", (T, 0, zb + SHELF_AT), (bay, case_d, T), "ply", grain="x",
+               notes="Fixed, with loose tenons into the left side and the divider; it stiffens the case.", **case))
     back_h = top_z - z0
     d.add(Part("Back", (0, case_d, z0), (W, TQ, back_h), "ply14", grain="x", thick="y", shape="prism",
-               profile=[(0, 0), (W, 0), (W, back_h), (0, back_h)], features=vent, **case,
-               notes="Glued and nailed on: it squares the case. Vent slots behind the vac."))
+               profile=[(0, 0), (W, 0), (W, back_h), (0, back_h)], **case,
+               notes="Glued and nailed on: it squares the case."))
 
-    # Saw rail across the back, hose cleats on the left side.
+    # Saw rail across the back.
     d.add(Part("Saw rail", (0, D, top_z - 3.5), (W, T, 3.0), "ply", grain="x", group="fit-out",
                notes="Screwed through the back into the sides' and divider's back edges. Hooks for saws."))
-    for tag, zc in (("upper", top_z - 3.0), ("lower", z0 + 4.0)):
-        d.add(Part("Hose cleat", (-T, case_d / 2 - 4.0, zc - 1.25), (T, 8.0, 2.5), "ply", tag=tag, grain="y",
-                   group="fit-out", notes="Wrap the vac hose and cord round the pair."))
 
     # ------------------------------------------------------------------ drawers
     box_w = dbay - 2 * SLIDE
@@ -215,14 +211,12 @@ def build(router_height, caster_height, stand_height, stand_feet, stand_top, str
         d.add(Part("Caster", (cx - 1.75, cy - 1.0, 0), (3.5, 2.0, z0), "caster", tag=tag, grain="x", thick="y",
                    shape="prism", profile=[(round(u, 4), round(v, 4)) for u, v in prof], group="casters"))
 
-    # ------------------------------------------------------------------ the router table, router and vac
+    # ------------------------------------------------------------------ the router table and router
     d.add_material(Material("stand", "Router table stand, blue steel", "prop", color="#2350c8"))
     d.add_material(Material("rtop", "Router table top (Kreg PRS2100, 26 lb)", "prop", color="#c9ccd0", weight=26.0))
     d.add_material(Material("plate", "Insert plate", "prop", color="#1c1c1c"))
     d.add_material(Material("fence", "Router table fence", "prop", color="#b9bec4"))
     d.add_material(Material("router", "Compact router (Makita RT0701C)", "prop", color="#16878a", weight=4.5))
-    d.add_material(Material("vac", "Shop vac (DeWalt DXV04T)", "prop", color="#f2b705", weight=13.2))
-    d.add_material(Material("vaclid", "Shop vac lid", "prop", color="#222222"))
     rt = dict(group="router table")
     lh = stand_height - 1.0
     lean_x = (fw - tw) / 2
@@ -259,14 +253,13 @@ def build(router_height, caster_height, stand_height, stand_feet, stand_top, str
     d.prop(Part("Router table", (xc - 14.0, py_c + 1.5, router_height), (28.0, 1.75, 4.25), "fence", tag="fence", grain="x", **rt))
     d.prop(Part("Router", (xc - MOTOR_D / 2, py_c - MOTOR_D / 2, top_z + lh - MOTOR_L), (MOTOR_D, MOTOR_D, MOTOR_L),
                 "router", shape="cylinder", grain="z", **rt))
-    vx, vy = T + (bay - vw) / 2, 0.5
-    d.prop(Part("Shop vac", (vx, vy, zb), (vw, vl, vh - 3.0), "vac", grain="y", group="vac"),
-           Part("Shop vac", (vx, vy, zb + vh - 3.0), (vw, vl, 3.0), "vaclid", tag="lid", grain="y", group="vac"))
 
     # ------------------------------------------------------------------ joinery
     for a in ("Side", "Divider"):
         for b in ("Bottom", "Top"):
             d.tenons(a, b, n=3, thick=TENON_T, width=TENON_W, into_b=INTO_FACE, into_a=INTO_EDGE)
+    for b in ("Side/left", "Divider"):
+        d.tenons("Shelf", b, n=2, thick=TENON_T, width=TENON_W, into_b=INTO_FACE, into_a=INTO_EDGE)
     n_tenons = sum(1 for j in d.joints if j["kind"] == "tenon")
     d.glue("Back", "Side")
     d.glue("Drawer side", "Drawer end")
@@ -276,56 +269,50 @@ def build(router_height, caster_height, stand_height, stand_feet, stand_top, str
     d.glue("Box side", "Box end")
     d.glue("Box bottom", "Box side")
     d.glue("Lid cleat", "Box lid")
-    d.screws("Hose cleat", "Side", n=2, length=1.25)
 
     d.add_hardware(f"Loose tenons, {fmt_in(TENON_T)} x {fmt_in(TENON_W)} x {fmt_in(INTO_EDGE + INTO_FACE)}", n_tenons,
-                   "Sides and divider to the top and bottom. Check the depths against your joiner's settings: "
+                   "Sides and divider to the top and bottom, the shelf to the side and divider. Check the depths against your joiner's settings: "
                    "3/8\" into the 3/4\" panel faces leaves 3/8\" of wood.")
     d.add_hardware("1/4\"-20 x 1-1/4\" carriage bolts, washers and nylon-insert nuts", 16, "Casters, 4 each")
     d.add_hardware(f"{fmt_in(SLIDE_L)} side-mount full-extension drawer slides (pair)", len(drawers),
                    "1/2\" clearance each side; 75 lb or more")
     d.add_hardware("Drawer pulls with screws", len(drawers))
     d.add_hardware("#8 x 1\" pan-head screws", 4 * len(drawers), "Fronts on from inside the boxes")
-    d.add_hardware("#8 x 1-1/4\" wood screws", 4 + 8 + 4, "Hose cleats, foot blocks, saw rail")
+    d.add_hardware("#8 x 1-1/4\" wood screws", 8 + 4, "Foot blocks, saw rail")
     d.add_hardware("1\" (18 ga) brad nails", 1, "Back, drawer and box assembly, with glue")
     d.add_hardware("Screw-in hooks or saw hangers", 4, "On the saw rail")
-    d.add_hardware("Outlet strip, 15 A, with a 12 or 14 gauge cord", 1, "On the right side. One cord to the wall")
-    d.add_hardware("Automatic vacuum switch", 1, "On the right side. The router plugs into it, the vac into its vac "
-                                                  "outlet. Check its rating covers both nameplates")
     d.add_hardware("Wood glue (PVA)", 1)
 
     d.add_tool("Track saw or circular saw with a straightedge guide", "Breaking down the plywood")
     d.add_tool("Table saw", "Ripping drawer and box parts to width; or the track saw", optional=True)
     d.add_tool("Loose-tenon joiner", "Case joints")
     d.add_tool("Drill, 9/32\" brad-point bit with a depth stop, 5/16\" bit, 3/4\" and 1\" Forstner bits",
-               "Bit block, caster bolts, vent slot and hand-hole ends")
-    d.add_tool("Jigsaw", "Between the drilled ends of the vent slots and hand holes")
+               "Bit block, caster bolts, hand-hole ends")
+    d.add_tool("Jigsaw", "Between the drilled ends of the hand holes")
     d.add_tool("Brad nailer, or hammer and nail set", "Back, drawers and boxes")
     d.add_tool("4 bar clamps, 30\" or longer; framing square", "Case glue-up")
     d.add_tool("Drawer slide jig or a spacer block", "Mounting the slides level", optional=True)
 
     # ------------------------------------------------------------------ steps
-    case_parts = ["Bottom", "Top", "Side", "Divider"]
+    case_parts = ["Bottom", "Top", "Side", "Divider", "Shelf"]
     d.phase("Cut")
     d.step(f"**Measure your router table first.** The stand sizes here come from photos: check the footprint at the feet "
            f"({fmt_in(fw)} x {fmt_in(fd)}), the height of the lower stretchers ({fmt_in(stretcher_top)}) and the underside "
-           f"of the apron ({fmt_in(apron_bottom)}), and change them before cutting. Measure the vac too: it should fit "
-           f"{fmt_in(vw)} x {fmt_in(vl)} x {fmt_in(vh)}.", picture=False)
+           f"of the apron ({fmt_in(apron_bottom)}), and change them before cutting.", picture=False)
     d.step(f"**Break down the 3/4\" sheet:** the top and bottom at {fmt_in(W)} x {fmt_in(case_d)}, two sides and the "
-           f"divider at {fmt_in(case_d)} x {fmt_in(inner_h)}, the drawer fronts, saw rail, hose cleats, foot blocks and "
-           "bit block. Mark the front edge of every case panel.", focus=case_parts, marks=False)
+           f"divider at {fmt_in(case_d)} x {fmt_in(inner_h)}, the shelf {fmt_in(bay)} x {fmt_in(case_d)}, the drawer "
+           "fronts, saw rail, foot blocks and bit block. Mark the front edge of every case panel.", focus=case_parts, marks=False)
     d.step("**Cut the 1/2\" and 1/4\" parts:** drawer and stand-box sides and ends, bottoms, lids, cleats and the back.",
            picture=False)
     d.phase("Joinery")
     d.step(f"**Cut the mortises for {n_tenons} loose tenons:** three in each end of the sides and divider, and the "
-           "matching ones in the top and bottom. Lay the top on the bottom, mark the side and divider positions on both "
+           f"matching ones in the top and bottom; two in each end of the shelf, {fmt_in(SHELF_AT)} up. Lay the top on the bottom, mark the side and divider positions on both "
            "at once, then cut. Keep the joiner's fence against the front edge every time.",
            focus=case_parts, zoom="mortise")
-    d.step("**Drill and cut the vent slots** in the back: drill each end with the 3/4\" Forstner bit and jigsaw between. "
-           "**Drill the bit block,** 9/32\" and 5/8\" deep with a depth stop, on a grid 1-1/2\" apart.",
-           focus=["Back", "Bit block"])
+    d.step("**Drill the bit block,** 9/32\" and 5/8\" deep with a depth stop, on a grid 1-1/2\" apart.",
+           focus=["Bit block"])
     d.phase("Case")
-    d.step("**Glue up the case.** Bottom on the bench, glue and tenons in, then the sides and divider, then the top. "
+    d.step("**Glue up the case.** Bottom on the bench, glue and tenons in, then the sides, divider and shelf, then the top. "
            "Clamp across at the front and back and check the diagonals match.",
            add=case_parts, explode=(0, 0, 6), hardware=[("Loose tenons", n_tenons), ("Wood glue", 1)])
     d.step("**Glue and nail on the back.** Square the case to it before the glue grabs: line it up with the top and "
@@ -360,17 +347,15 @@ def build(router_height, caster_height, stand_height, stand_feet, stand_top, str
            focus=["Box side/left*", "Box end/left*", "Box bottom/left", "Box lid/left", "Lid cleat/left*"],
            as_built=True, hardware=[("Brad nails", 1), ("Wood glue", 1)])
     d.phase("Fit out")
-    d.step("**Screw on the saw rail and hose cleats,** and the outlet strip and vacuum switch on the right side, "
-           "about 4\" below the top.", add=["Saw rail", "Hose cleat"],
-           hardware=[("#8 x 1-1/4\" screws", 8), ("Saw hooks", 4), ("Outlet strip", 1), ("Vacuum switch", 1)])
+    d.step("**Screw on the saw rail** through the back into the sides' and divider's back edges, and the saw hooks.",
+           add=["Saw rail"], hardware=[("#8 x 1-1/4\" screws", 4), ("Saw hooks", 4)])
     d.step("**Finish** with two coats of wipe-on polyurethane, more on the top. Wax the drawer and box bottoms.",
            picture=False)
     d.step("**Set the router table on the cart** and screw an L-shaped foot block inside each foot, snug against it, "
-           "so it can't walk. Slide in the stand boxes over the side stretchers, and roll the vac into its bay "
-           "with the hose inlet facing out.",
+           "so it can't walk. Slide in the stand boxes over the side stretchers.",
            add=["Foot block", "Box bottom", "Box side", "Box end", "Box lid", "Lid cleat"], hardware=[("#8 x 1-1/4\" screws", 8)])
-    d.step("**In use:** lock all four casters, plug the router into the vacuum switch and the switch into the strip. "
-           "The vac starts with the router.", props=True)
+    d.step("**In use:** lock all four casters, roll the dust cart alongside, connect its hose to the fence's dust port "
+           "and plug the router into its vacuum switch. The vac starts with the router.", props=True)
 
     d.height_marks = [(top_z, "cart top"), (router_height, "router table")]
     d.notes = [
@@ -379,10 +364,10 @@ def build(router_height, caster_height, stand_height, stand_feet, stand_top, str
         f"The stand boxes lift in over the side stretchers through the open ends of the stand: {fmt_in(box_total)} "
         f"tall with the lid, so there's {fmt_in(apron_bottom - stretcher_top - box_total)} to spare. They leave "
         f"{fmt_in(AIR)} of air round the router motor and room to reach its height knob.",
-        "Weight and tip check include the router table, router and vac (the stand's 26 lb top counts at "
+        "Weight and tip check include the router table and router (the stand's 26 lb top counts at "
         f"{fmt_in(router_height)}). Lock all four casters when routing.",
-        "Electrical: the RT0701C draws about 6.5 A; check the vac's nameplate. Router plus vac should stay under the "
-        "vacuum switch's rating and your circuit's 15 A.",
+        "Dust and power: the Dust Cart carries the vac, cyclone, vacuum switch and outlet strip; the router plugs "
+        "into it.",
     ]
     return d
 
