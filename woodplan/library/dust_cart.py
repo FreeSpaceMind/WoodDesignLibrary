@@ -24,7 +24,6 @@ PARAMS = {
 
 T1, TH, W4, W6 = 0.75, 1.5, 3.5, 5.5
 CLR = 0.125       # round the sliding box
-BOX_D = 9.0       # the sliding box, front to back
 
 
 def build(vac, bucket, cyclone_h, caster_height, species):
@@ -36,9 +35,10 @@ def build(vac, bucket, cyclone_h, caster_height, species):
     if W - 4 * TH < bd:
         W = math.ceil((bd + 4 * TH) * 4) / 4
     gap = W - 4 * TH                          # between the collar sides
-    box_w, box_d = 2 * W6, BOX_D              # the box: two 1x6 bottom boards wide
-    bxx = (W - box_w) / 2                     # its left side
-    stop_y = box_d + CLR                      # the box stop behind it; the bucket's front stop above
+    box_w = W - 2 * TH - 2 * CLR              # the box: between the front posts, riding on the shelf rails
+    box_d = 2 * W6                            # two 1x6 bottom boards, front to back
+    bxx = TH + CLR                            # its left side
+    stop_y = box_d + CLR                      # the front bucket rest behind it is its stop
     by0 = stop_y + TH
     by1 = by0 + gap
     D = by1 + TH                              # the back collar end, flush with the back posts
@@ -46,9 +46,12 @@ def build(vac, bucket, cyclone_h, caster_height, species):
         raise ValueError("the vac is longer than the cart: check `vac`")
     zf = z0 + TH + T1                         # floor slats' top: the vac stands here
     rail_lo = zf + vh + 0.75                  # shelf rails' bottom
-    zs = rail_lo + W4 + T1                    # shelf top
-    box_h = T1 + W6
+    zr = rail_lo + W4                         # shelf rails' top: the box rides on them
+    zs = zr + TH                              # the bucket rests' top: the bucket stands here
+    box_h = T1 + 2 * W6                       # a 1x6 bottom and walls two 1x6s high
     collar = (zs + bh - 0.5 - W4, zs + bh - 0.5)   # just under the bucket's rim, where it's widest
+    if collar[0] - zr < box_h + 0.25:
+        raise ValueError("the box doesn't clear the collar: check `bucket`")
     top = collar[1]
     d = Design(
         title="Dust Cart",
@@ -58,7 +61,7 @@ def build(vac, bucket, cyclone_h, caster_height, species):
         params=dict(footprint=f"{fmt_in(W)} x {fmt_in(D)}", height=f"{fmt_in(top)} to the frame, about "
                     f"{fmt_in(zs + bh + 1 + cyclone_h)} to the cyclone's top",
                     vac_bay=f"{fmt_in(W - 2 * TH - 2 * T1)} W x {fmt_in(rail_lo - zf)} H",
-                    box=f"{fmt_in(box_w - 2 * T1)} W x {fmt_in(box_d - 2 * T1)} D x {fmt_in(W6)} H inside",
+                    box=f"{fmt_in(box_w - 2 * T1)} W x {fmt_in(box_d - 2 * T1)} D x {fmt_in(2 * W6)} H inside",
                     bucket=f"{fmt_in(gap)} collar, 5-gallon"),
     )
     d.add_material(Material("2x4", f"2x4 {sp.name}", "board", TH, W4, lengths=(48, 72, 96), color=sp.color,
@@ -108,29 +111,30 @@ def build(vac, bucket, cyclone_h, caster_height, species):
                      "hold it; pull them and it lifts out, and the bucket slides out the back."))
     sw = W - 2 * TH
     sl = dict(group="shelf")
-    for tag, y in (("box", (box_d - W6) / 2), ("front", by0 + 0.25), ("back", D - 0.5 - W6)):
-        d.add(Part("Shelf slat", (TH, y, zs - T1), (sw, W6, T1), "1x6", tag=tag, grain="x", **sl))
-    # Guides each side of the box, and a stop behind it that also keeps the bucket's foot back.
-    for side, x in (("left", bxx - CLR - TH), ("right", bxx + box_w + CLR)):
-        d.add(Part("Box guide", (x, 0, zs), (TH, stop_y + TH, W4), "2x4", tag=side, grain="y", thick="x", **sl,
-                   notes="On edge on the shelf, screwed up into through the slat."))
-    d.add(Part("Box stop", (bxx - CLR, stop_y, zs), (box_w + 2 * CLR, TH, W4), "2x4", grain="x", thick="y", **sl,
-               notes="Between the guides, screwed through them. The box stops against it, the bucket's foot "
-                     "sits behind it."))
-    # The box: a bottom of two 1x6s running front to back, sides on it, front and back between the sides.
+    mid = (by0 + by1) / 2 - W4 / 2
+    for tag, y in (("front", stop_y), ("middle", mid), ("back", by1 - W4)):
+        d.add(Part("Bucket rest", (TH, y, zr), (sw, W4, TH), "2x4", tag=tag, grain="x", **sl,
+                   notes="Flat across the shelf rails. The front one is also the box's stop." if tag == "front"
+                   else "Flat across the shelf rails."))
+    # The box: a bottom of two 1x6s across, walls two 1x6s high on it. Its walls ride on the shelf rails' top
+    # edges, between the front posts and under the collar sides.
     bx = dict(group="box")
-    for tag, x in (("left", bxx), ("right", bxx + W6)):
-        d.add(Part("Box bottom", (x, 0, zs), (W6, box_d, T1), "1x6", tag=tag, grain="y", **bx))
-    for tag, x in (("left", bxx), ("right", bxx + box_w - T1)):
-        d.add(Part("Box side", (x, 0, zs + T1), (T1, box_d, W6), "1x6", tag=tag, grain="y", thick="x", **bx))
+    for tag, y in (("front", 0.0), ("back", W6)):
+        d.add(Part("Box bottom", (bxx, y, zr), (box_w, W6, T1), "1x6", tag=tag, grain="x", **bx))
     ew = box_w - 2 * T1
     hole = [dict(type="slot", a=(ew / 2 - 1.75, W6 - 1.5), b=(ew / 2 + 1.75, W6 - 1.5), d=1.0,
                  label="Hand hole 1\" x 4-1/2\", centred, 1-1/2\" below the top")]
-    for tag, y in (("front", 0.0), ("back", box_d - T1)):
-        d.add(Part("Box end", (bxx + T1, y, zs + T1), (ew, T1, W6), "1x6", tag=tag, grain="x", thick="y",
-                   shape="prism", profile=[(0, 0), (ew, 0), (ew, W6), (0, W6)],
-                   features=hole if tag == "front" else [], **bx,
-                   notes="The hand hole: pull it out and carry it to the bench." if tag == "front" else ""))
+    for c, course in enumerate(("lower", "upper")):
+        z = zr + T1 + c * W6
+        for side, x in (("left", bxx), ("right", bxx + box_w - T1)):
+            d.add(Part("Box side", (x, 0, z), (T1, box_d, W6), "1x6", tag=f"{course} {side}", grain="y",
+                       thick="x", **bx))
+        for end, y in (("front", 0.0), ("back", box_d - T1)):
+            handle = course == "upper" and end == "front"
+            d.add(Part("Box end", (bxx + T1, y, z), (ew, T1, W6), "1x6", tag=f"{course} {end}", grain="x",
+                       thick="y", shape="prism", profile=[(0, 0), (ew, 0), (ew, W6), (0, W6)],
+                       features=hole if handle else [], **bx,
+                       notes="The hand hole: pull it out and carry it to the bench." if handle else ""))
     sb_z = zf + 7.0
     d.add(Part("Side board", (W, 0, sb_z), (T1, D, W6), "1x6", grain="y", thick="x", group="power",
                notes="On the right posts, outside: the switch and outlet strip screw to it."))
@@ -152,10 +156,8 @@ def build(vac, bucket, cyclone_h, caster_height, species):
     d.screws("Collar side", "Post", n=2, length=3.0)
     d.screws("Collar side", "Collar end", n=2, length=3.0)
     d.screws("Floor slat", "Base side", n=2, length=1.5)
-    d.screws("Shelf slat", "Shelf rail", n=2, length=1.5)
+    d.screws("Bucket rest", "Shelf rail", n=2, length=3.0)
     d.screws("Side board", "Post", n=2, length=1.5)
-    d.screws("Shelf slat", "Box guide", n=2, length=1.5)
-    d.screws("Box guide", "Box stop", n=2, length=3.0)
     d.screws("Box side", "Box end", n=2, length=1.5)
     d.screws("Box bottom", "Box side", n=2, length=1.5)
     d.screws("Box bottom", "Box end", n=2, length=1.5)
@@ -186,7 +188,7 @@ def build(vac, bucket, cyclone_h, caster_height, species):
     d.add_hardware("#8 x 1-1/2\" wood screws", shorts, "Slats, lower rails, side board and box")
     d.add_hardware("#10 x 3/4\" pan-head screws or lag screws", 16, "Casters, four each")
     d.add_hardware("Wood glue (PVA)", 1, "Base frame and box")
-    d.add_hardware("Paste wax", 1, "Under the box and on the shelf slat it slides on")
+    d.add_hardware("Paste wax", 1, "Under the box and on the shelf rails it slides on")
     d.add_hardware("Self-adhesive felt strip", 1, "Optional: inside the collar if the bucket rattles")
     d.add_hardware("Oneida Dust Deputy 2.5 cyclone, with a 5-gallon bucket and lid", 1,
                    "The DIY cyclone (about $55) plus any 5-gallon bucket, or the Deluxe kit with its bucket")
@@ -204,15 +206,15 @@ def build(vac, bucket, cyclone_h, caster_height, species):
 
     d.phase("Cut")
     d.step(f"**Cut the 2x4s:** base sides, shelf rails and collar sides {fmt_in(D)}, two of each; four posts "
-           f"{fmt_in(post_h)}; base ends {fmt_in(W - 2 * W4)}; a collar end and the gate, {fmt_in(gap)}; two box guides "
-           f"{fmt_in(stop_y + TH)} and a box stop {fmt_in(box_w + 2 * CLR)}.",
-           focus=["Base side/left", "Post/front left", "Base end/front", "Collar end", "Gate", "Box guide/left",
-                  "Box stop"], marks=False)
-    d.step(f"**Cut the 1x6s:** three floor slats {fmt_in(W)}, three shelf slats {fmt_in(sw)}, two lower rails and the "
-           f"side board {fmt_in(D)}; for the box, two bottoms and two sides {fmt_in(box_d)}, a front and back "
-           f"{fmt_in(ew)}. Drill and saw the hand hole in the front.",
-           focus=["Floor slat/1", "Shelf slat/box", "Lower rail/left", "Box bottom/left", "Box side/left",
-                  "Box end/front"], marks=False)
+           f"{fmt_in(post_h)}; base ends {fmt_in(W - 2 * W4)}; a collar end and the gate, {fmt_in(gap)}; three bucket "
+           f"rests {fmt_in(sw)}.",
+           focus=["Base side/left", "Post/front left", "Base end/front", "Collar end", "Gate", "Bucket rest/front"],
+           marks=False)
+    d.step(f"**Cut the 1x6s:** three floor slats {fmt_in(W)}, two lower rails and the "
+           f"side board {fmt_in(D)}; for the box, two bottoms {fmt_in(box_w)}, four sides {fmt_in(box_d)} and four "
+           f"ends {fmt_in(ew)}. Drill and saw the hand hole in one end, the upper front.",
+           focus=["Floor slat/1", "Lower rail/left", "Box bottom/front", "Box side/lower left",
+                  "Box end/upper front"], marks=False)
     d.phase("Frame")
     d.step("**Base frame:** ends between the sides, flat, glued and screwed through the sides with 3\" screws. Check "
            "the diagonals. Screw the floor slats across it, with even gaps.", add=["Base side", "Base end", "Floor slat"])
@@ -222,11 +224,9 @@ def build(vac, bucket, cyclone_h, caster_height, species):
     d.step(f"**Rails:** the 1x6 lower rails on the floor slats inside the posts; the 2x4 shelf rails on edge, their "
            f"bottoms {fmt_in(rail_lo - zf)} above the floor (a spacer stick makes it quick). Check the posts stay "
            "square as you go.", add=["Lower rail", "Shelf rail"])
-    d.step(f"**Shelf:** the three shelf slats across the shelf rails, the first {fmt_in((box_d - W6) / 2)} from the "
-           f"front, under the box.", add=["Shelf slat"])
-    d.step(f"**Box guides and stop:** screw the box stop between the guides with 3\" screws, then stand the "
-           f"U on the shelf, open to the front, {fmt_in(box_w + 2 * CLR)} between the guides and centred. Screw up "
-           "through the front slat into the guides.", add=["Box guide", "Box stop"])
+    d.step(f"**Bucket rests:** three 2x4s flat across the shelf rails, screwed down with 3\" screws: the front one "
+           f"{fmt_in(stop_y)} from the front (it stops the box), the back one flush with the back, the third midway. "
+           "The open front stretch of the shelf rails is the box's runway.", add=["Bucket rest"])
     d.step(f"**Collar:** the collar sides on edge inside the posts, their tops {fmt_in(collar[1] - zs)} above the "
            f"shelf, just under the bucket's rim; the front collar end between them, {fmt_in(gap)} from the back. Screw "
            "through the collar sides into its ends.", add=["Collar side", "Collar end"])
@@ -235,8 +235,10 @@ def build(vac, bucket, cyclone_h, caster_height, species):
            "the post and the collar side and 2\" into the gate's end. Drill all three at once so the holes line up. "
            "Push the pins in: unclamp, and it's held.", add=["Gate"])
     d.phase("Box and power")
-    d.step("**Box:** the two bottom boards side by side, the sides on them, the front and back between the sides, "
-           "glued and screwed up through the bottom. Wax the bottom and slide it in from the front, against the stop.",
+    d.step(f"**Box:** the two bottom boards side by side, the lower sides on them and the lower ends between, then the "
+           f"upper course the same way, glued and screwed. Wax its underside and the shelf rails' tops, and "
+           f"slide it in from the front, between the front posts, until it meets the front bucket rest. It clears the "
+           f"collar sides by {fmt_in(collar[0] - zr - box_h)}.",
            add=["Box bottom", "Box side", "Box end"], explode=(0, -8, 0))
     d.step("**Power:** screw the side board across the right posts, then the outlet strip and vacuum switch to it. "
            "Hooks on the back posts for the hose and cord, and one on the front left post for the short vac hose.", add=["Side board", "Outlet strip", "Vacuum switch"])
@@ -250,7 +252,7 @@ def build(vac, bucket, cyclone_h, caster_height, species):
         "two-thirds full. Unhook the short hose from the cyclone's top, pull the gate's two pins and lift it out, "
         "and slide the bucket, cyclone and all, back across the shelf: you pick it up at shelf height instead of "
         "lifting it over the collar. A full bucket of chips adds 10 lb or so up high, so roll the cart gently then.",
-        f"Accessory box: {fmt_in(ew)} wide x {fmt_in(box_d - 2 * T1)} deep x {fmt_in(W6)} tall inside, pulling out "
+        f"Accessory box: {fmt_in(ew)} wide x {fmt_in(box_d - 2 * T1)} deep x {fmt_in(2 * W6)} tall inside, pulling out "
         "the front, for nozzles, brushes and adapters. It has no stop on the way out: lift it out and take it to the "
         "bench. Long wands won't fit: hang them on the back posts.",
         f"Bucket fit: 5-gallon buckets taper, about 10-1/4\" at the foot to 12\" at the rim. The collar is "
