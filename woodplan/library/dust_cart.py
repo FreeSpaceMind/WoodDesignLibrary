@@ -82,10 +82,8 @@ def build(vac, bucket, cyclone_h, caster_height, species):
     for side, x in (("left", 0.0), ("right", W - W4)):
         d.add(Part("Base side", (x, 0, z0), (W4, D, TH), "2x4", tag=side, grain="y", **g,
                    notes="Flat. The casters screw under its ends."))
-    n = 3
-    sg = (D - n * W6) / (n - 1)
-    for i in range(n):
-        d.add(Part("Floor slat", (0, i * (W6 + sg), z0 + TH), (W, W6, T1), "1x6", tag=str(i + 1), grain="x",
+    for i, y in enumerate((W4, D - W4 - W6)):       # between the posts, which stand on the base sides
+        d.add(Part("Floor slat", (0, y, z0 + TH), (W, W6, T1), "1x6", tag=str(i + 1), grain="x",
                    group="floor", notes="Two screws into each base side: the slats tie the base together and keep "
                                         "it square."))
     post_h = top - z0 - TH
@@ -131,11 +129,18 @@ def build(vac, bucket, cyclone_h, caster_height, species):
                        thick="y", shape="prism", profile=[(0, 0), (ew, 0), (ew, W6), (0, W6)],
                        features=hole if handle else [], **bx,
                        notes="The hand hole: pull it out and carry it to the bench." if handle else ""))
-    sb_z = zf + 7.0
-    d.add(Part("Side board", (W, 0, sb_z), (T1, D, W6), "1x6", grain="y", thick="x", group="power",
-               notes="On the right posts, outside: the switch and outlet strip screw to it."))
-    d.add(Part("Outlet strip", (W + T1, 2.0, sb_z + 1.0), (1.5, 11.0, 1.75), "strip", grain="y", group="power"),
-          Part("Vacuum switch", (W + T1, 14.5, sb_z + 0.75), (2.0, 4.0, 4.0), "switch", grain="y", group="power"))
+    # Power on the right shelf rail's outside face, between the posts: the strip finishes flush with them.
+    px = W - TH
+    d.add(Part("Outlet strip", (px, W4 + 0.5, rail_lo + (W4 - 1.75) / 2), (1.5, 11.0, 1.75), "strip", grain="y",
+               group="power"),
+          Part("Vacuum switch", (px, W4 + 12.0, rail_lo - 0.25), (2.0, 4.0, 4.0), "switch", grain="y", group="power"))
+    # The gate's pins, through the gate into the back posts.
+    d.add_material(Material("pin", "3/8\" x 5\" hitch pin with clip, or 3/8\" bolt with a wing nut", "purchased",
+                            color="#9aa0a6", weight=0.1, notes="Tie each to its post with a cord so it can't wander"))
+    pin_z = collar[0] + W4 / 2
+    for tag, x in (("left", TH / 2), ("right", W - TH / 2)):
+        d.add(Part("Gate pin", (x - 3 / 16, D + TH + 0.5 - 5.0, pin_z - 3 / 16), (0.375, 5.0, 0.375), "pin",
+                   tag=tag, shape="cylinder", grain="y", group="gate"))
     for tag, (cx, cy) in {"front left": (W4 / 2, 2.0), "front right": (W - W4 / 2, 2.0),
                           "back left": (W4 / 2, D - 2.0), "back right": (W - W4 / 2, D - 2.0)}.items():
         r = 1.5
@@ -152,7 +157,6 @@ def build(vac, bucket, cyclone_h, caster_height, species):
     d.screws("Collar side", "Collar end", n=2, length=3.0)
     d.screws("Floor slat", "Base side", n=2, length=1.5)
     d.screws("Bucket rest", "Shelf rail", n=2, length=3.0)
-    d.screws("Side board", "Post", n=2, length=1.5)
     d.screws("Box side", "Box end", n=2, length=1.5)
     d.screws("Box bottom", "Box side", n=2, length=1.5)
     d.screws("Box bottom", "Box end", n=2, length=1.5)
@@ -179,7 +183,7 @@ def build(vac, bucket, cyclone_h, caster_height, species):
                 grain="z", group="cyclone"))
 
     d.add_hardware("#10 x 3\" construction screws", longs, "Base, posts, rails and collar")
-    d.add_hardware("#8 x 1-1/2\" wood screws", shorts, "Slats, lower rails, side board and box")
+    d.add_hardware("#8 x 1-1/2\" wood screws", shorts, "Slats, lower rails and box")
     d.add_hardware("#10 x 3/4\" pan-head screws or lag screws", 16, "Casters, four each")
     d.add_hardware("Wood glue (PVA)", 1, "The box")
     d.add_hardware("Paste wax", 1, "Under the box and on the shelf rails it slides on")
@@ -189,8 +193,6 @@ def build(vac, bucket, cyclone_h, caster_height, species):
     d.add_hardware("Hose adapter, 1-7/8\" vac hose to 2-1/2\" cyclone port", 1, "Check your hose's cuff first")
     d.add_hardware("2-1/2\" cuffed vac hose, 6' or more", 1, "Cyclone inlet to the tool: the router table fence's "
                    "port is 2-1/2\"")
-    d.add_hardware("3/8\" x 5\" hitch pins, or 3/8\" bolts with wing nuts", 2,
-                   "Through the gate into the back posts. Tie each to its post with a cord so it can't wander")
     d.add_hardware("Hose and cord hooks", 3, "Two on the back posts; one on the front left post for the short vac hose")
     d.add_tool("Ryoba or other handsaw, with the saw guide", "Square crosscuts")
     d.add_tool("Drill, countersink and a 1\" spade or Forstner bit", "Screw holes; the box's hand hole")
@@ -204,14 +206,14 @@ def build(vac, bucket, cyclone_h, caster_height, species):
            f"rests {fmt_in(sw)}.",
            focus=["Base side/left", "Post/front left", "Collar end", "Gate", "Bucket rest/front"],
            marks=False)
-    d.step(f"**Cut the 1x6s:** three floor slats {fmt_in(W)}, two lower rails and the "
-           f"side board {fmt_in(D)}; for the box, two bottoms {fmt_in(box_w)}, four sides {fmt_in(box_d)} and four "
+    d.step(f"**Cut the 1x6s:** two floor slats {fmt_in(W)}, two lower rails {fmt_in(D)}; for the box, two bottoms {fmt_in(box_w)}, four sides {fmt_in(box_d)} and four "
            f"ends {fmt_in(ew)}. Drill and saw the hand hole in one end, the upper front.",
            focus=["Floor slat/1", "Lower rail/left", "Box bottom/front", "Box side/lower left",
                   "Box end/upper front"], marks=False)
     d.phase("Frame")
-    d.step(f"**Base:** lay the two base sides flat and parallel, {fmt_in(W)} apart outside to outside. Screw the floor "
-           "slats across them, one flush with each end and one in the middle, two screws into each side. Check the "
+    d.step(f"**Base:** lay the two base sides flat and parallel, {fmt_in(W)} apart outside to outside. Screw the two floor "
+           f"slats across them, {fmt_in(W4)} in from each end so the posts can stand on the base sides, two screws "
+           "into each side. Check the "
            "diagonals match before the last screws.", add=["Base side", "Floor slat"])
     d.step("**Casters** under the base sides' ends, 2\" in, the braked pair at the front. Then stand the posts on "
            "the corners, wide faces to the sides, and screw up into each from below.", add=["Caster", "Post"],
@@ -226,15 +228,16 @@ def build(vac, bucket, cyclone_h, caster_height, species):
            f"shelf, just under the bucket's rim; the front collar end between them, {fmt_in(gap)} from the back. Screw "
            "through the collar sides into its ends.", add=["Collar side", "Collar end"])
     d.step(f"**Gate:** hold the gate across the back posts' back edges, flush with the collar sides' tops, and drill "
-           "3/8\" through it into the centre of each post, 3\" deep. Push the pins in.", add=["Gate"])
+           "3/8\" through it into the centre of each post, 3\" deep. Push the pins in.", add=["Gate", "Gate pin"])
     d.phase("Box and power")
     d.step(f"**Box:** the two bottom boards side by side, the lower sides on them and the lower ends between, then the "
            f"upper course the same way, glued and screwed. Wax its underside and the shelf rails' tops, and "
            f"slide it in from the front, between the front posts, until it meets the front bucket rest. It clears the "
            f"collar sides by {fmt_in(collar[0] - zr - box_h)}.",
            add=["Box bottom", "Box side", "Box end"], explode=(0, -8, 0))
-    d.step("**Power:** screw the side board across the right posts, then the outlet strip and vacuum switch to it. "
-           "Hooks on the back posts for the hose and cord, and one on the front left post for the short vac hose.", add=["Side board", "Outlet strip", "Vacuum switch"])
+    d.step("**Power:** screw the outlet strip and vacuum switch to the outside of the right shelf rail, between the "
+           "posts: the strip sits flush with them. Hooks on the back posts for the hose and cord, and one on the front "
+           "left post for the short vac hose.", add=["Outlet strip", "Vacuum switch"])
     d.step("**Load it:** vac in from the front, hose inlet forward. Bucket and cyclone in the collar. Short hose from "
            "the cyclone's top outlet down the outside of the front left post (its hook keeps it clear of the box) "
            "to the vac; the long hose from the cyclone's side inlet to the tool. Plug "
