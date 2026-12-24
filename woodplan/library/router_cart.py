@@ -357,6 +357,21 @@ def build(router_height, caster_height, stand_height, stand_feet, stand_top, str
     d.step("**In use:** lock all four casters, roll the dust cart alongside, connect its hose to the fence's dust port "
            "and plug the router into its vacuum switch. The vac starts with the router.", props=True)
 
+    # How it moves in use: the 3D view plays these, and the steps below show where they end.
+    pull = SLIDE_L - 2.0
+    drw = d.motion("Open the drawers")
+    for lab, *_ in reversed(cuts):
+        refs = [f"Drawer bottom/{lab}", f"Drawer side/{lab}*", f"Drawer end/{lab}*", f"Drawer front/{lab}"]
+        drw.stage(*refs + (["Bit block"] if lab == cuts[-1][0] else []), move=(0, -pull, 0))
+    box_refs = ["Box bottom/left", "Box side/left*", "Box end/left*", "Box lid/left", "Lid cleat/left*"]
+    (d.motion("Lift out a stand box")
+     .stage(*box_refs, move=(0, 0, stretcher_top + 0.25))
+     .stage(*box_refs, move=(-(sb_x0 + sb_w + 3.0), 0, 0)))
+    d.step(f"**The drawers** run out {fmt_in(pull)} on full-extension slides: bits on top, the router in the middle, "
+           "accessories at the bottom.", pose="Open the drawers")
+    d.step("**A stand box** lifts over the router table's side stretcher and slides out through the open end of the "
+           "stand.", pose="Lift out a stand box")
+
     d.height_marks = [(top_z, "cart top"), (router_height, "router table")]
     d.notes = [
         f"Height: the router table's surface is {fmt_in(router_height)}, about 6\" below the elbow of someone 6' tall. "

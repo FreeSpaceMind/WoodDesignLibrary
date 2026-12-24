@@ -15,7 +15,7 @@ import re
 from html import escape
 from pathlib import Path
 
-from . import bom, checks, cutting, drawings, explode, finishes, joinery, layout, pictures, stability
+from . import bom, checks, cutting, drawings, explode, finishes, joinery, layout, motion, pictures, stability
 from .model import Design, Hardware, Step, fmt_in, stadium
 
 ASSETS = Path(__file__).parent / "assets"
@@ -372,7 +372,7 @@ def design_payload(design_id: str, p: Plan) -> dict:
         "tags": _tags(d),
         "groups": sorted({x.group for x in d.parts + d.props}),
         "model": {"parts": parts, "joints": [j for j in d.joints if j["kind"] != "glue"],
-                  "gaps": explode.gaps(d)},
+                  "gaps": explode.gaps(d), "motions": motion.export(d)},
         "bom": f"<p>{_inline(d.description)}</p>" + _bom_html(p),
         "drawings": sheets,
         "instructions": _instructions_html(p),
@@ -434,6 +434,10 @@ PAGE_CSS = """
   .swatches span { width: 20px; height: 20px; border-radius: 4px; border: 1px solid rgba(0,0,0,.2); cursor: pointer; }
   .swatches span.on { outline: 2px solid var(--ink); outline-offset: 1px; }
   #info { bottom: 12px; left: 12px; min-width: 220px; } #info span { color: var(--muted); font-size: 12px; }
+  #motions { top: 12px; right: 12px; display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; }
+  #motions.hidden { display: none; }
+  #motions .mlabel { font-size: 12px; color: var(--muted); }
+  #motions button.on { background: var(--ink, #222); color: #fff; }
   #controls-toggle { display: none; }
   @media screen and (max-width: 700px) {
     header { gap: 6px 8px; padding: 8px 10px; }
@@ -462,6 +466,7 @@ PAGE_CSS = """
     #controls-toggle { display: block; width: 100%; text-align: left; }
     #controls:not(.open) #controls-body { display: none; }
     #info { left: 8px; right: 8px; bottom: 8px; min-width: 0; font-size: 13px; }
+    #motions { top: auto; bottom: 56px; left: 8px; right: 8px; flex-direction: row; flex-wrap: wrap; align-items: center; }
     .doc { padding: 4px 12px 40px; }
     table { display: block; overflow-x: auto; }
     #home { padding: 14px; }
@@ -641,6 +646,17 @@ function editStain(changes) {
   stainPicked = true;
   renderStainUI(); applyStain();
 }
+function renderMotions(ms) {
+  const box = $('#motions');
+  box.classList.toggle('hidden', !ms.length);
+  box.innerHTML = ms.length ? '<span class="mlabel">Show how it moves</span>' + ms.map((m, i) =>
+    `<button class="btn small" data-m="${i}">&#9654; ${m.label}</button>`).join('') : '';
+  for (const b of box.querySelectorAll('button')) b.onclick = () => {
+    const out = window.woodplan.playMotion(+b.dataset.m);
+    b.classList.toggle('on', out);
+    b.innerHTML = (out ? '&#9664; ' : '&#9654; ') + ms[+b.dataset.m].label;
+  };
+}
 function setupStainUI() {
   $('#stain').onchange = (e) => selectStain(e.target.value);
   $('#stain-color').oninput = (e) => editStain({ color: e.target.value, strength: Math.max(findStain(stainName).strength, 0.3) });
@@ -767,6 +783,7 @@ function showDesign(d, tab) {
       box.onchange = () => window.woodplan.setGroupVisible(box.dataset.group, box.checked);
     if (!stainPicked) stainName = d.stain;
     window.woodplan.load(d.model);
+    renderMotions(d.model.motions || []);
     renderStainUI(); applyStain();
   }
   renderVariants(LIB.find((x) => x.id === d.id) || d, d);
@@ -942,6 +959,7 @@ def site_html(payloads: list[dict], title: str = "Design Library", inline_varian
   <div class="muted">Drag to orbit, scroll or pinch to zoom, right-drag or two-finger drag to pan. Stain is a preview; the shopping list uses the stain chosen at build time.</div>
   </div>
 </div>
+<div id="motions" class="panel hidden"></div>
 <div id="info" class="panel">Tap a part for details</div></section>
 <section id="tab-bom" class="tab"><div class="doc" id="bom"></div></section>
 <section id="tab-drawings" class="tab"><div class="doc" id="drawings"></div></section>

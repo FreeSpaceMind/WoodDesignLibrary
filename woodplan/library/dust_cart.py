@@ -242,6 +242,22 @@ def build(vac, bucket, cyclone_h, caster_height, species):
            "the cyclone's top outlet down the outside of the front left post (its hook keeps it clear of the box) "
            "to the vac; the long hose from the cyclone's side inlet to the tool. Plug "
            "the vac into the switch's vac outlet, the switch into the strip, the tool into the switch.", props=True)
+    # How it moves in use: the 3D view plays these, and the steps below show where they end.
+    box_parts = ("Box bottom", "Box side", "Box end")
+    d.motion("Pull out the box").stage(*box_parts, move=(0, -(box_d - 2.5), 0))
+    (d.motion("Empty the bucket")
+     .stage("Gate pin", move=(0, 4.0, 0))
+     .stage("Gate", "Gate pin", move=(0, 5.0, -4.0))
+     .stage("Bucket", "Cyclone", move=(0, gap, 0)))
+    d.motion("Roll out the vac").stage("Shop vac", move=(0, -(vl - 4.0), 0))
+    d.phase("In use")
+    d.step(f"**The box** pulls straight out the front by its hand hole; it has no stop, so the last "
+           f"{fmt_in(2.5)} lifts it clear to take to the bench.", pose="Pull out the box")
+    d.step("**Emptying the bucket:** unhook the short hose from the cyclone's top, pull the two pins and lift the "
+           "gate off, then slide the bucket, cyclone and all, back off the rests and lift it down from shelf "
+           "height. Put it back the same way and pin the gate.", pose="Empty the bucket", view="back")
+    d.step("**The vac** rolls out the front for its filter or to use on its own: unplug it from the switch and "
+           "unhook its hose first.", pose="Roll out the vac")
     d.height_marks = [(zs, "shelf"), (top, "collar")]
     d.notes = [
         "The vac's tank hardly fills with a cyclone in front of it: empty the bucket instead, when it's about "

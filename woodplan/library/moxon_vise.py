@@ -125,6 +125,10 @@ def build(length, species):
     d.step("**Use it:** set it on the bench with the jaws over the front edge, flush, and clamp the base down at "
            "each end. Drop a board between the jaws to the height you want and spin both wheels in; a quarter-"
            "turn more to lock. Open by backing the wheels off and pulling the jaw.", props=True)
+    (d.motion("Open the jaws")
+     .stage("Front jaw", "Handwheel", move=(0, -2.0, 0))
+     .stage("Workpiece", move=(0, 0, 14.0)))
+
     d.notes = [
         "Faster: wind the wheels with a spin, then lock with a quarter turn each. If the jaw sticks when "
         "opening, pull its ends forward; a spring on each rod between the jaws pushes it open by itself.",

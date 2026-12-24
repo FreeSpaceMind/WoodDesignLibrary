@@ -657,7 +657,7 @@ def _anchor(p, off, cam, tf, order):
 
 def picture(design: Design, old: list, new: list, letters: dict, *, explode=None, view="front",
             w: int = 460, h: int = 330, labels: bool = True, window=None, zoom=None, marks: bool = True,
-            detail=None,
+            detail=None, arrows=(),
             margin: float | None = None) -> str:
     """Draw `old` parts pale and `new` parts bold (pulled out by `explode`), labelling the new ones.
 
@@ -690,6 +690,17 @@ def picture(design: Design, old: list, new: list, letters: dict, *, explode=None
             a, b = tf(cam.project(tuple(x + y for x, y in zip(p.center, off)))), tf(cam.project(p.center))
             body.append(f"<line x1='{a[0]:.1f}' y1='{a[1]:.1f}' x2='{b[0]:.1f}' y2='{b[1]:.1f}' stroke='#111' "
                         "stroke-width='0.9' stroke-dasharray='5 4'/>")
+
+    for a, b in arrows:   # how parts moved, for a motion's pose: [(from, to)] world points
+        (ax, ay), (bx, by) = tf(cam.project(a)), tf(cam.project(b))
+        L = math.hypot(bx - ax, by - ay)
+        if L < 8:
+            continue
+        ux, uy = (bx - ax) / L, (by - ay) / L
+        body.append(f"<line x1='{ax:.1f}' y1='{ay:.1f}' x2='{bx - ux * 6:.1f}' y2='{by - uy * 6:.1f}' stroke='#b4462b' "
+                    "stroke-width='1.6' stroke-dasharray='6 4'/>")
+        body.append(f"<polygon points='{bx:.1f},{by:.1f} {bx - ux * 10 - uy * 5:.1f},{by - uy * 10 + ux * 5:.1f} "
+                    f"{bx - ux * 10 + uy * 5:.1f},{by - uy * 10 - ux * 5:.1f}' fill='#b4462b'/>")
 
     # One callout per letter (or name, for bought parts), pushed out from the middle of the picture.
     seen, bubbles = set(), []
@@ -838,6 +849,26 @@ def step_parts(design: Design, steps: list) -> list[tuple[list, list, list]]:
 def step_picture(design: Design, st: Step, old: list, add: list, focus: list, letters: dict) -> str | None:
     if not isinstance(st, Step) or not st.picture:
         return None
+    if st.pose:
+        from . import motion
+        moved = motion.posed(design, st.pose)
+        letters = dict(letters)
+        shown = design.parts + design.props
+        for p in shown:
+            if id(p) in moved:
+                letters[id(moved[id(p)])] = letters.get(id(p), "")
+        still = [p for p in shown if id(p) not in moved]
+        new = [moved[id(p)] for p in shown if id(p) in moved]
+        groups = {}   # one arrow per set of parts that moved together
+        for p in shown:
+            if id(p) in moved:
+                a0, a1 = p.center, moved[id(p)].center
+                groups.setdefault(tuple(round(y - x, 1) for x, y in zip(a0, a1)), []).append((a0, a1))
+        arrows = [(tuple(sum(c[0][i] for c in g) / len(g) for i in range(3)),
+                   tuple(sum(c[1][i] for c in g) / len(g) for i in range(3))) for g in groups.values()]
+        few = len({letters.get(id(q)) or q.name for q in new}) <= 4    # more callouts than that is clutter
+        return picture(design, still, new, letters, view=st.view, marks=False, detail=st.detail, arrows=arrows,
+                       labels=few)
     if st.props:
         return picture(design, design.parts, design.props, letters, view=st.view, marks=False, detail=st.detail)
     if focus:

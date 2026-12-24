@@ -7,6 +7,9 @@
 //   setExplode(t)               0..1: pull the parts apart along the offsets the build worked out
 //                               (part.explode, in gaps, times model.gaps inches); tenons and dowels
 //                               float between their two parts, screws travel with the part they go through
+//   playMotion(i)               play model.motions[i] out, or back if it is out; returns true when
+//                               heading out. A motion is stages played in order, each moving some
+//                               parts by `move` inches or turning them about a pivot; fasteners follow
 //   resize()                    call after the container becomes visible
 // Model units are inches with Z up; each part carries a column-major 4x4 matrix that places
 // a unit-centred box or cylinder (rotations included).
@@ -58,6 +61,7 @@ let stain = null;
 let selected = null;
 let joineryMode = false;
 let explodeT = 0;
+let motions = [], motionT = [], motionTo = [], motionRaf = 0;
 let gaps = [0, 0, 0];
 let viewCenter = null;   // centre of the parts as last framed; the camera follows it as they explode
 
@@ -474,19 +478,47 @@ function partOffset(i) {
   if (!p || !p.explode) return new THREE.Vector3();
   return new THREE.Vector3(p.explode[0] * gaps[0], p.explode[1] * gaps[1], p.explode[2] * gaps[2]).multiplyScalar(explodeT);
 }
-function applyExplode() {
-  for (const m of meshes) {
-    const o = partOffset(meshes.indexOf(m));
-    m.matrix.fromArray(m.userData.matrix);
+// Where part i has got to in the motions: a 4x4 transform, applied before the explode offset.
+const AXES = { x: new THREE.Vector3(1, 0, 0), y: new THREE.Vector3(0, 1, 0), z: new THREE.Vector3(0, 0, 1) };
+function motionMatrix(i) {
+  const M = new THREE.Matrix4();
+  motions.forEach((mo, k) => {
+    const t = motionT[k];
+    if (!t) return;
+    mo.stages.forEach((st, s) => {
+      const p = Math.min(Math.max(t - s, 0), 1);
+      if (!p || !st.parts.includes(i)) return;
+      const e = p * p * (3 - 2 * p);     // ease in and out
+      const S = new THREE.Matrix4();
+      if (st.move) S.makeTranslation(st.move[0] * e, st.move[1] * e, st.move[2] * e);
+      else {
+        const [px, py, pz] = st.turn.pivot;
+        S.makeTranslation(px, py, pz)
+          .multiply(new THREE.Matrix4().makeRotationAxis(AXES[st.turn.axis], THREE.MathUtils.degToRad(st.turn.deg * e)))
+          .multiply(new THREE.Matrix4().makeTranslation(-px, -py, -pz));
+      }
+      M.premultiply(S);
+    });
+  });
+  return M;
+}
+function applyExplode(pan = true) {
+  meshes.forEach((m, i) => {
+    const o = partOffset(i);
+    m.matrix.fromArray(m.userData.matrix).premultiply(motionMatrix(i));
     m.matrix.elements[12] += o.x; m.matrix.elements[13] += o.y; m.matrix.elements[14] += o.z;
     m.matrixWorldNeedsUpdate = true;
-  }
+  });
   for (const m of joinMeshes) {
     const u = m.userData;
     if (u.ia === undefined) continue;
     const o = partOffset(u.ia).add(partOffset(u.ib ?? u.ia)).multiplyScalar(0.5);
-    if (u.mark) m.position.copy(o); else m.position.copy(u.base).add(o);
+    if (!u.base0) { m.updateMatrix(); u.base0 = m.matrix.clone(); m.matrixAutoUpdate = false; }
+    m.matrix.copy(u.base0).premultiply(motionMatrix(u.ia));
+    m.matrix.elements[12] += o.x; m.matrix.elements[13] += o.y; m.matrix.elements[14] += o.z;
+    m.matrixWorldNeedsUpdate = true;
   }
+  if (!pan) return;
   // Pan with the piece so a tall exploded view stays framed (zoom is left alone).
   const box = new THREE.Box3();
   for (const m of meshes) { m.updateMatrixWorld(true); box.expandByObject(m); }
@@ -527,6 +559,9 @@ function load(model) {
   });
   joinMeshes = joineryMeshes(model);
   for (const m of joinMeshes) scene.add(m);
+  motions = model.motions || [];
+  motionT = motions.map(() => 0);
+  motionTo = motions.map(() => 0);
   gaps = model.gaps || [0, 0, 0];
   const center = bounds.getCenter(new THREE.Vector3());
   viewCenter = null;
@@ -580,11 +615,34 @@ renderer.domElement.addEventListener('click', (e) => {
   }
 });
 
+function playMotion(i) {
+  const n = motions[i].stages.length;
+  motionTo[i] = motionTo[i] > 0 ? 0 : n;
+  if (!motionRaf) {
+    let last = performance.now();
+    const step = (now) => {
+      const dt = (now - last) / 1000;
+      last = now;
+      let busy = false;
+      motionT.forEach((t, k) => {
+        if (t === motionTo[k]) return;
+        const d = dt / 0.8;            // a stage takes 0.8 s
+        motionT[k] = t < motionTo[k] ? Math.min(t + d, motionTo[k]) : Math.max(t - d, motionTo[k]);
+        busy = true;
+      });
+      applyExplode(false);
+      motionRaf = busy ? requestAnimationFrame(step) : 0;
+    };
+    motionRaf = requestAnimationFrame(step);
+  }
+  return motionTo[i] > 0;
+}
+
 (function loop() {
   controls.update();
   renderer.render(scene, camera);
   requestAnimationFrame(loop);
 })();
 
-window.woodplan = { load, setStain, setGroupVisible, setJoinery, setExplode, resize, blend };
+window.woodplan = { load, setStain, setGroupVisible, setJoinery, setExplode, playMotion, resize, blend };
 window.dispatchEvent(new Event('woodplan-ready'));

@@ -342,9 +342,28 @@ class Step:
                                     # or "pocket" / "bore" / "recess" to pick which holes to show
     detail: tuple | None = None  # ((x, y, z), radius[, view]): a round close-up of that spot, e.g. an angled cut
     props: bool = False      # show the piece in use, with the design's props
+    pose: str | None = None  # a motion's label: draw the piece with that motion played to its end
 
     def __str__(self):
         return self.text
+
+
+@dataclass
+class Motion:
+    """Something that moves in use: a drawer pulled out, a gate lifted off. A list of stages played
+    in order; each moves some parts (and props) by `move` inches, or turns them `turn` = (axis,
+    degrees) about the world point `pivot`. The 3D view animates it; a step with `pose` shows its end."""
+    label: str
+    stages: list = field(default_factory=list)   # (refs, move | None, (axis, deg) | None, pivot | None)
+
+    def stage(self, *refs: str, move: tuple | None = None, turn: tuple | None = None,
+              pivot: tuple | None = None) -> "Motion":
+        if (move is None) == (turn is None):
+            raise ValueError("a stage moves or turns, one of the two")
+        if turn is not None and pivot is None:
+            raise ValueError("a turn needs a pivot")
+        self.stages.append((list(refs), move, turn, pivot))
+        return self
 
 
 @dataclass
@@ -369,6 +388,7 @@ class Design:
     joints: list = field(default_factory=list)     # fasteners for the 3D view, from dowels(), pocket_screws() ...
     loads: list = field(default_factory=list)      # (part ref, lb per running foot, what) for the sag check
     explode_hints: list = field(default_factory=list)  # (part indices, off-part indices, axis, sign*gaps), see explode_hint()
+    motions: list = field(default_factory=list)    # Motion, see motion()
 
     def add_material(self, m: Material) -> Material:
         self.materials[m.key] = m
@@ -402,6 +422,21 @@ class Design:
             if p.material not in self.materials:
                 raise KeyError(f"part {p.name!r} uses unknown material {p.material!r}")
             self.props.append(p)
+
+    def motion(self, label: str) -> Motion:
+        """A movement in use, built up with .stage(): see Motion."""
+        m = Motion(label)
+        self.motions.append(m)
+        return m
+
+    def find_shown(self, ref: str) -> list:
+        """Like find(), over the built parts and the props."""
+        from fnmatch import fnmatchcase
+        name, _, tag = ref.partition("/")
+        found = [p for p in self.parts + self.props if p.name == name and (not tag or fnmatchcase(p.tag, tag))]
+        if not found:
+            raise KeyError(f"no part or prop {ref!r} in {self.title}")
+        return found
 
     def phase(self, name: str) -> None:
         """Start a group of build steps under a heading ("Cut", "Joinery", "Assemble", "Finish")."""
