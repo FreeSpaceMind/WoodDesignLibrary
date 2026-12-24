@@ -22,7 +22,7 @@ PARAMS = {
     "species": "Douglas fir",
 }
 
-T1, TH, W2, W4, W6 = 0.75, 1.5, 1.5, 3.5, 5.5
+T1, TH, W2, W4, W6, W8, W10, W12 = 0.75, 1.5, 1.5, 3.5, 5.5, 7.25, 9.25, 11.25
 
 
 def build(vac, bucket, cyclone_h, caster_height, species):
@@ -39,7 +39,7 @@ def build(vac, bucket, cyclone_h, caster_height, species):
     zf = z0 + TH + T1                         # floor slats' top: the vac stands here
     rail_lo = zf + vh + 0.75                  # shelf rails' bottom
     zs = rail_lo + W4 + T1                    # shelf top: the bucket stands here
-    collar = (zs + 7.0, zs + 7.0 + W4)
+    collar = (zs + W8, zs + W8 + W4)          # on the 1x8 side walls
     top = collar[1]
     by1 = D - TH - T1                         # the bucket's back stop
     by0 = by1 - gap                           # its front stop
@@ -54,7 +54,8 @@ def build(vac, bucket, cyclone_h, caster_height, species):
                     bucket=f"{fmt_in(bd)} collar, 5-gallon"),
     )
     for key, t, w, note in (("2x4", TH, W4, None), ("2x2", TH, W2, "Straight ones"),
-                            ("1x4", T1, W4, None), ("1x6", T1, W6, "Floor and shelf slats")):
+                            ("1x4", T1, W4, None), ("1x6", T1, W6, "Floor and shelf slats"),
+                            ("1x8", T1, W8, None), ("1x10", T1, W10, None), ("1x12", T1, W12, None)):
         d.add_material(Material(key, f"{key} {sp.name}" + (" S4S" if key.startswith("1x") else ""), "board", t, w,
                                 lengths=(48, 72, 96), color=sp.color, density=sp.density, notes=note))
     d.add_material(Material("caster", "3\" swivel caster, plate mount, two with brakes", "purchased",
@@ -94,12 +95,24 @@ def build(vac, bucket, cyclone_h, caster_height, species):
         d.add(Part("Collar end", (2 * TH, y, collar[0]), (gap, T1, W4), "1x4", tag=end, grain="x", **g,
                    notes="Between the collar sides; the back one is the handle." if end == "back" else
                    "Between the collar sides: the bucket's front stop."))
-    sh = 3
     sw = W - 2 * TH
-    ssg = (D - sh * W6) / (sh - 1)
-    for i in range(sh):
-        d.add(Part("Shelf slat", (TH, i * (W6 + ssg), rail_lo + W4), (sw, W6, T1), "1x6", tag=str(i + 1), grain="x",
-                   group="shelf"))
+    sl = dict(group="shelf")
+    d.add(Part("Bin floor", (TH, 0, zs - T1), (sw, W10, T1), "1x10", grain="x", **sl,
+               notes="The front shelf board, solid: the floor of the accessory bin."))
+    for i, y in enumerate((W10 + 1.75, D - W6)):
+        d.add(Part("Shelf slat", (TH, y, zs - T1), (sw, W6, T1), "1x6", tag=str(i + 1), grain="x", **sl))
+    # Accessory bin: 1x8 walls inside the posts under the collar, a 1x12 front, a low 1x6 back.
+    bn = dict(group="bin")
+    inner0, inner1 = TH + T1, W - TH - T1          # the side walls' inside faces
+    for side, x in (("left", TH), ("right", W - TH - T1)):
+        d.add(Part("Side wall", (x, 0, zs), (T1, D, W8), "1x8", tag=side, grain="y", thick="x", **bn,
+                   notes="On the shelf boards, screwed to the posts; the collar side sits on it."))
+    d.add(Part("Front wall", (0, -T1, zs - T1), (W, T1, W12), "1x12", grain="x", thick="y", **bn,
+               notes="Screwed to the front posts and the side walls' front edges. The vac still slides out below it."))
+    bin_d = by0 - T1                                          # back of the bin: the collar's front end
+    d.add(Part("Bin back", (inner0, bin_d - T1, zs), (inner1 - inner0, T1, W6), "1x6", grain="x", thick="y", **bn,
+               notes="On the bin floor's back edge, screwed through the side walls; stops small parts reaching "
+                     "the bucket."))
     sb_z = zf + 7.0
     d.add(Part("Side board", (W, 0, sb_z), (T1, D, W6), "1x6", grain="y", group="power",
                notes="On the right posts, outside: the switch and outlet strip screw to it."))
@@ -122,6 +135,11 @@ def build(vac, bucket, cyclone_h, caster_height, species):
     d.screws("Collar side", "Collar end", n=2, length=3.0)
     d.screws("Floor slat", "Base side", n=2, length=1.25)
     d.screws("Shelf slat", "Shelf rail", n=2, length=1.25)
+    d.screws("Bin floor", "Shelf rail", n=2, length=1.25)
+    d.screws("Side wall", "Post", n=2, length=1.5)
+    d.screws("Front wall", "Post", n=3, length=1.5)
+    d.screws("Front wall", "Side wall", n=2, length=1.5)
+    d.screws("Side wall", "Bin back", n=2, length=1.5)
     d.screws("Side board", "Post", n=2, length=1.5)
 
     # The vac, bucket and cyclone.
@@ -140,7 +158,7 @@ def build(vac, bucket, cyclone_h, caster_height, species):
                 grain="z", group="cyclone"))
 
     d.add_hardware("#10 x 3\" construction screws", 24, "Base frame, posts to the base, collar")
-    d.add_hardware("#8 x 1-1/2\" wood screws", 28, "Rails and side board to the posts")
+    d.add_hardware("#8 x 1-1/2\" wood screws", 48, "Rails, walls and side board")
     d.add_hardware("#8 x 1-1/4\" wood screws", 24, "Slats")
     d.add_hardware("#10 x 3/4\" pan-head screws or lag screws", 16, "Casters, four each")
     d.add_hardware("Wood glue (PVA)", 1, "Base frame and post joints")
@@ -157,9 +175,10 @@ def build(vac, bucket, cyclone_h, caster_height, species):
     d.phase("Cut")
     d.step(f"**Cut everything square:** base sides {fmt_in(D)} and ends {fmt_in(W - 2 * W4)} from 2x4; four posts "
            f"{fmt_in(top - z0 - TH)} from 2x2; four 1x4 rails and two 2x4 collar sides {fmt_in(D)}; two 1x4 collar "
-           f"ends {fmt_in(gap)}; 1x6 floor slats {fmt_in(W)} and shelf slats {fmt_in(sw)}, three each; a side board "
-           f"{fmt_in(D)}.", focus=["Base side/left", "Post/front left", "Shelf rail/left", "Collar end/front",
-                                   "Floor slat/1", "Shelf slat/1"], marks=False)
+           f"ends {fmt_in(gap)}; 1x6 floor slats {fmt_in(W)}, three; shelf boards {fmt_in(sw)}, one 1x10 and two 1x6; a 1x6 "
+           f"side board {fmt_in(D)}; two 1x8 side walls {fmt_in(D)}, a 1x12 front wall {fmt_in(W)} and a 1x6 bin back "
+           f"{fmt_in(inner1 - inner0)}.", focus=["Base side/left", "Post/front left", "Shelf rail/left", "Collar end/front",
+                                   "Floor slat/1", "Bin floor", "Side wall/left", "Front wall"], marks=False)
     d.phase("Build")
     d.step("**Base frame:** ends between the sides, flat, glued and screwed through the sides with 3\" screws. Check "
            "the diagonals. Screw the floor slats across it.", add=["Base side", "Base end", "Floor slat"])
@@ -168,9 +187,15 @@ def build(vac, bucket, cyclone_h, caster_height, species):
     d.step(f"**Rails:** the lower rails on the floor slats inside the posts, the shelf rails with their bottoms "
            f"{fmt_in(rail_lo - zf)} above the floor (a spacer stick makes it quick), screwed into the posts. Check the "
            "posts stay square as you go.", add=["Lower rail", "Shelf rail"])
-    d.step(f"**Shelf and collar:** shelf slats across the shelf rails; the 2x4 collar sides on edge inside the posts, "
-           f"7\" above the shelf, then the collar ends between them, {fmt_in(gap)} apart, the back one flush with the "
-           "back.", add=["Shelf slat", "Collar side", "Collar end"])
+    d.step("**Shelf:** the 1x10 bin floor across the shelf rails at the front, flush with the posts' front faces, "
+           "and the two 1x6 slats behind it.", add=["Bin floor", "Shelf slat"])
+    d.step("**Bin walls:** the 1x8 side walls on the shelf boards against the posts' inside faces, screwed into the "
+           "posts. The 1x12 front wall across the front posts, its bottom edge level with the shelf boards' underside. "
+           "The 1x6 bin back on the bin floor's back edge, screwed through the side walls.",
+           add=["Side wall", "Front wall", "Bin back"])
+    d.step(f"**Collar:** the 2x4 collar sides on edge on top of the side walls, screwed into the posts, then the "
+           f"collar ends between them, {fmt_in(gap)} apart, the back one flush with the back.",
+           add=["Collar side", "Collar end"])
     d.step("**Power:** screw the side board across the right posts, then the outlet strip and vacuum switch to it. "
            "Hooks on the back posts for the hose and cord.", add=["Side board", "Outlet strip", "Vacuum switch"])
     d.step("**Load it:** vac in from the front, hose inlet forward. Bucket and cyclone in the collar. Short hose from "
@@ -182,6 +207,8 @@ def build(vac, bucket, cyclone_h, caster_height, species):
         "two-thirds full. A full bucket of chips adds 10 lb or so up high, so roll the cart gently then.",
         "Electrical: the RT0701C router draws about 6.5 A; check the vac's nameplate. Tool plus vac should stay under "
         "the switch's rating and your circuit's 15 A.",
+        f"Accessory bin: {fmt_in(inner1 - inner0)} wide x {fmt_in(bin_d - T1)} deep x {fmt_in(W12 - T1)} tall, in front "
+        "of the bucket, for nozzles, brushes and adapters. Long wands won't fit: hang them on the back posts.",
         "Sizes: measure your vac and bucket and change `vac` and `bucket` before cutting.",
     ]
     return d
