@@ -102,8 +102,10 @@ def build(vac, bucket, cyclone_h, caster_height, species):
                    notes=f"On edge inside the posts: the two leave {fmt_in(gap)} for the bucket."))
     d.add(Part("Collar end", (2 * TH, stop_y, collar[0]), (gap, TH, W4), "2x4", tag="front", grain="x",
                thick="y", **g, notes="Between the collar sides: the bucket's front stop."))
-    d.add(Part("Collar end", (2 * TH, by1, collar[0]), (gap, TH, W4), "2x4", tag="back", grain="x", thick="y", **g,
-               notes="Flush with the back: the handle."))
+    pin_z = collar[0] + W4 / 2
+    d.add(Part("Gate", (2 * TH, by1, collar[0]), (gap, TH, W4), "2x4", grain="x", thick="y", group="gate",
+               notes="The back of the collar and the handle. Two pins through the back posts and collar sides "
+                     "hold it; pull them and it lifts out, and the bucket slides out the back."))
     sw = W - 2 * TH
     sl = dict(group="shelf")
     for tag, y in (("box", (box_d - W6) / 2), ("front", by0 + 0.25), ("back", D - 0.5 - W6)):
@@ -191,17 +193,20 @@ def build(vac, bucket, cyclone_h, caster_height, species):
     d.add_hardware("Hose adapter, 1-7/8\" vac hose to 2-1/2\" cyclone port", 1, "Check your hose's cuff first")
     d.add_hardware("2-1/2\" cuffed vac hose, 6' or more", 1, "Cyclone inlet to the tool: the router table fence's "
                    "port is 2-1/2\"")
+    d.add_hardware("3/8\" x 5\" hitch pins, or 3/8\" bolts with wing nuts", 2,
+                   "The gate. Tie each to its post with a cord so it can't wander")
     d.add_hardware("Hose and cord hooks", 3, "Two on the back posts; one on the front left post for the short vac hose")
     d.add_tool("Ryoba or other handsaw, with the saw guide", "Square crosscuts")
     d.add_tool("Drill, countersink and a 1\" spade or Forstner bit", "Screw holes; the box's hand hole")
+    d.add_tool("3/8\" drill bit, 6\" long", "The gate's pin holes, through post, collar side and into the gate")
     d.add_tool("Jigsaw or coping saw", "Between the hand hole's ends")
     d.add_tool("Square and clamps", "Holding the frame square while you screw it")
 
     d.phase("Cut")
     d.step(f"**Cut the 2x4s:** base sides, shelf rails and collar sides {fmt_in(D)}, two of each; four posts "
-           f"{fmt_in(post_h)}; base ends {fmt_in(W - 2 * W4)}; two collar ends {fmt_in(gap)}; two box guides "
+           f"{fmt_in(post_h)}; base ends {fmt_in(W - 2 * W4)}; a collar end and the gate, {fmt_in(gap)}; two box guides "
            f"{fmt_in(stop_y + TH)} and a box stop {fmt_in(box_w + 2 * CLR)}.",
-           focus=["Base side/left", "Post/front left", "Base end/front", "Collar end/front", "Box guide/left",
+           focus=["Base side/left", "Post/front left", "Base end/front", "Collar end", "Gate", "Box guide/left",
                   "Box stop"], marks=False)
     d.step(f"**Cut the 1x6s:** three floor slats {fmt_in(W)}, three shelf slats {fmt_in(sw)}, two lower rails and the "
            f"side board {fmt_in(D)}; for the box, two bottoms and two sides {fmt_in(box_d)}, a front and back "
@@ -223,9 +228,12 @@ def build(vac, bucket, cyclone_h, caster_height, species):
            f"U on the shelf, open to the front, {fmt_in(box_w + 2 * CLR)} between the guides and centred. Screw up "
            "through the front slat into the guides.", add=["Box guide", "Box stop"])
     d.step(f"**Collar:** the collar sides on edge inside the posts, their tops {fmt_in(collar[1] - zs)} above the "
-           f"shelf, just under the bucket's rim; the back collar end between them flush with the back, the front one "
-           f"{fmt_in(gap)} in front of it. Screw through the collar sides into both ends.",
-           add=["Collar side", "Collar end"])
+           f"shelf, just under the bucket's rim; the front collar end between them, {fmt_in(gap)} from the back. Screw "
+           "through the collar sides into its ends.", add=["Collar side", "Collar end"])
+    d.step(f"**Gate:** clamp the gate between the collar sides, flush with the back. From outside each back post, "
+           f"{fmt_in(pin_z - z0 - TH)} up its outside face and centred on the gate's thickness, drill 3/8\" through "
+           "the post and the collar side and 2\" into the gate's end. Drill all three at once so the holes line up. "
+           "Push the pins in: unclamp, and it's held.", add=["Gate"])
     d.phase("Box and power")
     d.step("**Box:** the two bottom boards side by side, the sides on them, the front and back between the sides, "
            "glued and screwed up through the bottom. Wax the bottom and slide it in from the front, against the stop.",
@@ -239,7 +247,9 @@ def build(vac, bucket, cyclone_h, caster_height, species):
     d.height_marks = [(zs, "shelf"), (top, "collar")]
     d.notes = [
         "The vac's tank hardly fills with a cyclone in front of it: empty the bucket instead, when it's about "
-        "two-thirds full. A full bucket of chips adds 10 lb or so up high, so roll the cart gently then.",
+        "two-thirds full. Unhook the short hose from the cyclone's top, pull the gate's two pins and lift it out, "
+        "and slide the bucket, cyclone and all, back across the shelf: you pick it up at shelf height instead of "
+        "lifting it over the collar. A full bucket of chips adds 10 lb or so up high, so roll the cart gently then.",
         f"Accessory box: {fmt_in(ew)} wide x {fmt_in(box_d - 2 * T1)} deep x {fmt_in(W6)} tall inside, pulling out "
         "the front, for nozzles, brushes and adapters. It has no stop on the way out: lift it out and take it to the "
         "bench. Long wands won't fit: hang them on the back posts.",
