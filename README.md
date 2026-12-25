@@ -75,7 +75,7 @@ A design file outside the library also works: `python3 -m woodplan build path/to
   between the two parts they join, lined up with both mortises, and screws travel with the part
   they go through. Designs with moving parts get a **Show how it moves** panel (top right; above
   the part info on a phone) with a button per motion: tap to play it out (the box sliding out, the
-  gate's pins coming out and the gate lifting off before the bucket slides back), tap again to
+  gate's pin coming out and the gate swinging down before the bucket slides back), tap again to
   play it back. Fasteners move with their parts.
 - **BOM & tools**, in the order you use it: the shopping list (lumber, then hardware and
   supplies), to-scale **cutting diagrams** for every board and sheet (sheets are broken down in rip
@@ -175,7 +175,8 @@ to `--stain` at build time.
   so neither drags the other (a pin that comes out of one part but passes through another). The
   boom lamp shows all three. The camera pans to keep the exploded piece in view.
 - Motions say how a piece moves in use: `design.motion("Empty the bucket").stage("Gate pin",
-  move=(0, 4, 0)).stage("Gate", "Gate pin", move=(0, 5, -4)).stage("Bucket", "Cyclone", move=(0, 12, 0))`.
+  move=(0, 4, 0)).stage("Gate", "Gate pin", turn=("y", 90), pivot=(0.75, D, z)).stage("Bucket", "Cyclone",
+  move=(0, 12, 0))` (the dust cart's gate swings down on its pivot bolt).
   Stages play in order; each moves the named parts and props (refs as in `find`, props included)
   by `move` inches, or turns them with `turn=("z", 90), pivot=(x, y, z)` (world point). A part can be
   in several stages; the moves add up. The 3D view animates them (`woodplan/motion.py` exports

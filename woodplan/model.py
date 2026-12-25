@@ -321,7 +321,7 @@ class Step:
     * `explode`: an (x, y, z) offset in inches; the new parts are drawn pulled out by it, with
       dashed lines to where they go.
     * `hardware`: (description, qty) shown beside the picture.
-    * `view`: "front" (from the front left, the default), "back" (from the back right) or "under".
+    * `view`: "front" (from the front left, the default), "back" (from the back right), "back left" or "under".
     * `detail`: ((x, y, z), radius[, view]) in the piece's own coordinates (so use it with `as_built` or
       `add`): a round close-up of that spot, for a cut too small to read in the whole picture. The view
       may be "left" (nearly side-on) to show an angle squarely.

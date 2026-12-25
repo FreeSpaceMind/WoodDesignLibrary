@@ -102,8 +102,9 @@ def build(vac, bucket, cyclone_h, caster_height, species):
     d.add(Part("Collar end", (2 * TH, stop_y, collar[0]), (gap, TH, W4), "2x4", tag="front", grain="x",
                thick="y", **g, notes="Between the collar sides: the bucket's front stop."))
     d.add(Part("Gate", (0, D, collar[0]), (W, TH, W4), "2x4", grain="x", thick="y", group="gate",
-               notes="Across the back posts' back edges: the back of the collar and the handle. A pin through each "
-                     "end into the post holds it; pull them and it comes off, and the bucket slides out the back."))
+               notes="Across the back posts' back edges: the back of the collar and the handle. A bolt through the "
+                     "left end is its pivot; pull the pin at the right end and it swings down, and the bucket slides "
+                     "out the back."))
     sw = W - 2 * TH
     sl = dict(group="shelf")
     for tag, y in (("front", stop_y), ("back", by1 - W4)):
@@ -134,13 +135,19 @@ def build(vac, bucket, cyclone_h, caster_height, species):
     d.add(Part("Outlet strip", (px, W4 + 0.5, rail_lo + (W4 - 1.75) / 2), (1.5, 11.0, 1.75), "strip", grain="y",
                group="power"),
           Part("Vacuum switch", (px, W4 + 12.0, rail_lo - 0.25), (2.0, 4.0, 4.0), "switch", grain="y", group="power"))
-    # The gate's pins, through the gate into the back posts.
-    d.add_material(Material("pin", "3/8\" x 5\" hitch pin with clip, or 3/8\" bolt with a wing nut", "purchased",
-                            color="#9aa0a6", weight=0.1, notes="Tie each to its post with a cord so it can't wander"))
-    pin_z = collar[0] + W4 / 2
-    for tag, x in (("left", TH / 2), ("right", W - TH / 2)):
-        d.add(Part("Gate pin", (x - 3 / 16, D + TH + 0.5 - 5.0, pin_z - 3 / 16), (0.375, 5.0, 0.375), "pin",
-                   tag=tag, shape="cylinder", grain="y", group="gate"))
+    # The gate pivots on a bolt through its left end and the post, and a pin at the right end latches it.
+    # Both sit 3/4" under the gate's top: hanging, the gate is then behind the left post, clear of the bucket,
+    # and above the collar sides' screws.
+    pin_z = collar[1] - 0.75
+    d.add_material(Material("pivot", "3/8\" x 6\" hex bolt, two washers and a nylon lock nut", "purchased",
+                            color="#9aa0a6", weight=0.25, notes="Snug the nut so the gate turns but doesn't rattle"))
+    d.add_material(Material("pin", "3/8\" x 5\" pull pin: a hitch pin (no clip needed) or 3/8\" steel rod",
+                            "purchased", color="#9aa0a6", weight=0.1,
+                            notes="Tie it to the gate with a short cord so it can't wander"))
+    d.add(Part("Gate pivot", (TH / 2 - 3 / 16, D + TH + 0.375 - 6.0, pin_z - 3 / 16), (0.375, 6.0, 0.375), "pivot",
+               shape="cylinder", grain="y", group="gate"),
+          Part("Gate pin", (W - TH / 2 - 3 / 16, D + TH + 0.5 - 5.0, pin_z - 3 / 16), (0.375, 5.0, 0.375), "pin",
+               shape="cylinder", grain="y", group="gate"))
     for tag, (cx, cy) in {"front left": (W4 / 2, 2.0), "front right": (W - W4 / 2, 2.0),
                           "back left": (W4 / 2, D - 2.0), "back right": (W - W4 / 2, D - 2.0)}.items():
         r = 1.5
@@ -193,10 +200,11 @@ def build(vac, bucket, cyclone_h, caster_height, species):
     d.add_hardware("Hose adapter, 1-7/8\" vac hose to 2-1/2\" cyclone port", 1, "Check your hose's cuff first")
     d.add_hardware("2-1/2\" cuffed vac hose, 6' or more", 1, "Cyclone inlet to the tool: the router table fence's "
                    "port is 2-1/2\"")
-    d.add_hardware("Hose and cord hooks", 3, "Two on the back posts; one on the front left post for the short vac hose")
+    d.add_hardware("Hose and cord hooks", 3, "Two on the back posts' outside faces (the gate hangs behind the left one); one on the front left post for the short vac hose")
     d.add_tool("Ryoba or other handsaw, with the saw guide", "Square crosscuts")
     d.add_tool("Drill, countersink and a 1\" spade or Forstner bit", "Screw holes; the box's hand hole")
-    d.add_tool("3/8\" drill bit", "The gate's pin holes, through the gate and 3\" into each back post")
+    d.add_tool("3/8\" drill bit", "The gate's bolt hole (through the gate and the left post) and pin hole "
+               "(through the gate and 3\" into the right post)")
     d.add_tool("Jigsaw or coping saw", "Between the hand hole's ends")
     d.add_tool("Square and clamps", "Holding the frame square while you screw it")
 
@@ -227,8 +235,12 @@ def build(vac, bucket, cyclone_h, caster_height, species):
     d.step(f"**Collar:** the collar sides on edge inside the posts, their tops {fmt_in(collar[1] - zs)} above the "
            f"shelf, just under the bucket's rim; the front collar end between them, {fmt_in(gap)} from the back. Screw "
            "through the collar sides into its ends.", add=["Collar side", "Collar end"])
-    d.step(f"**Gate:** hold the gate across the back posts' back edges, flush with the collar sides' tops, and drill "
-           "3/8\" through it into the centre of each post, 3\" deep. Push the pins in.", add=["Gate", "Gate pin"])
+    d.step(f"**Gate:** clamp the gate across the back posts' back edges, flush with the collar sides' tops. "
+           f"{fmt_in(0.75)} down from its top, over the centre of each post, drill {fmt_in(0.375)}: at the left right "
+           "through the gate and the post, at the right through the gate and 3\" into the post. Bolt the left end "
+           "with a washer each side and the lock nut, snug enough that the gate turns without flopping. Swing the "
+           "gate up and push the pin in; tie the pin to the gate.",
+           add=["Gate", "Gate pivot", "Gate pin"])
     d.phase("Box and power")
     d.step(f"**Box:** the two bottom boards side by side, the lower sides on them and the lower ends between, then the "
            f"upper course the same way, glued and screwed. Wax its underside and the shelf rails' tops, and "
@@ -247,21 +259,21 @@ def build(vac, bucket, cyclone_h, caster_height, species):
     d.motion("Pull out the box").stage(*box_parts, move=(0, -(box_d - 2.5), 0))
     (d.motion("Empty the bucket")
      .stage("Gate pin", move=(0, 4.0, 0))
-     .stage("Gate", "Gate pin", move=(0, 5.0, -4.0))
+     .stage("Gate", "Gate pin", turn=("y", 90), pivot=(TH / 2, D, pin_z))
      .stage("Bucket", "Cyclone", move=(0, gap, 0)))
     d.motion("Roll out the vac").stage("Shop vac", move=(0, -(vl - 4.0), 0))
     d.phase("In use")
     d.step(f"**The box** pulls straight out the front by its hand hole; it has no stop, so the last "
            f"{fmt_in(2.5)} lifts it clear to take to the bench.", pose="Pull out the box")
-    d.step("**Emptying the bucket:** unhook the short hose from the cyclone's top, pull the two pins and lift the "
-           "gate off, then slide the bucket, cyclone and all, back off the rests and lift it down from shelf "
-           "height. Put it back the same way and pin the gate.", pose="Empty the bucket", view="back")
+    d.step("**Emptying the bucket:** unhook the short hose from the cyclone's top, pull the gate's pin and let it "
+           "swing down on its bolt, then slide the bucket, cyclone and all, back off the rests and lift it down from shelf "
+           "height. Put it back the same way, swing the gate up and pin it.", pose="Empty the bucket", view="back left")
     d.step("**The vac** rolls out the front for its filter or to use on its own: unplug it from the switch and "
            "unhook its hose first.", pose="Roll out the vac")
     d.height_marks = [(zs, "shelf"), (top, "collar")]
     d.notes = [
         "The vac's tank hardly fills with a cyclone in front of it: empty the bucket instead, when it's about "
-        "two-thirds full. Unhook the short hose from the cyclone's top, pull the gate's two pins and lift it out, "
+        "two-thirds full. Unhook the short hose from the cyclone's top, pull the gate's pin and let it swing down, "
         "and slide the bucket, cyclone and all, back across the shelf: you pick it up at shelf height instead of "
         "lifting it over the collar. A full bucket of chips adds 10 lb or so up high, so roll the cart gently then.",
         f"Accessory box: {fmt_in(ew)} wide x {fmt_in(box_d - 2 * T1)} deep x {fmt_in(2 * W6)} tall inside, pulling out "

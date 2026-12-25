@@ -12,7 +12,7 @@ from html import escape
 from .model import Design, Part, Step
 from .stability import hull
 
-VIEWS = {"front": (-0.6, -1.0, 0.75), "back": (0.6, 1.0, 0.75), "under": (-0.6, -1.0, -0.8),
+VIEWS = {"front": (-0.6, -1.0, 0.75), "back": (0.6, 1.0, 0.75), "back left": (-0.6, 1.0, 0.75), "under": (-0.6, -1.0, -0.8),
          "left": (-1.0, -0.3, 0.35)}         # nearly side-on, for close-ups of angled cuts
 LIGHT = (-0.45, -0.7, 1.0)
 FONT = "font-family='Helvetica, Arial, sans-serif'"
