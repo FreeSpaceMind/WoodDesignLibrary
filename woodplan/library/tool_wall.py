@@ -8,13 +8,14 @@ a holder out and hang it somewhere else whenever the shop changes. Clamps can si
 """
 from woodplan import Design, Material, Part, fmt_in
 from woodplan.finishes import species as wood
+from woodplan.shop_standard import LIP_W, RAIL_PITCH, RAIL_W, SPACER_W, hanger as _hanger
 
 CATEGORY = "Shop"
 
 PARAMS = {
     "width": 48.0,       # rail length: 48" spans four studs at 16" centres
     "rows": 4,
-    "pitch": 8.0,        # rail spacing, bottom to bottom
+    "pitch": RAIL_PITCH,  # rail spacing, bottom to bottom: the shop standard's 8", as on the carts
     "species": "Pine",
 }
 
@@ -24,19 +25,9 @@ VARIANTS = {
 }
 
 T = 0.75
-W2, W3, W4, W6, W10 = 1.5, 2.5, 3.5, 5.5, 9.25
+W2, W3, W4, W6, W10 = SPACER_W, LIP_W, RAIL_W, 5.5, 9.25     # rail, spacer and lip: the shop standard
 SLOT = (W2, W4)          # the slot behind a rail: from the spacer's top to the rail's top (relative)
 DOWEL = 0.5
-
-
-def _hanger(d, name, x0, w, top, grp):
-    """The lip and its filler behind the top of a holder's back plate (whose back face is at y = -2*T)."""
-    d.add(Part(f"{name} filler", (x0, -2 * T, top - W2), (w, T, W2), "1x2", grain="x", group=grp,
-               notes="Behind the back plate's top: it bridges the rail."),
-          Part(f"{name} lip", (x0, -T, top - W3), (w, T, W3), "1x3", grain="x", group=grp,
-               notes="Behind the filler: drops 1\" into the slot behind a rail."))
-    d.glue(f"{name} lip", f"{name} filler")
-    d.screws(f"{name} lip", f"{name} filler", n=2, length=2.0)
 
 
 def build(width, rows, pitch, species):
