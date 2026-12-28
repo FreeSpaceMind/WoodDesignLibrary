@@ -71,18 +71,24 @@ A design file outside the library also works: `python3 -m woodplan build path/to
 the tool wall hangs on any cart, and a benchtop tool bought later bolts to a plate that drops onto any
 cart. Every size is from the floor or from a cart's face, never from its frame:
 
-- **Casters** 3" locking, plates 4" off the floor (`CASTER_H`). **Surfaces** 36" for work (`WORK_H`),
-  39" for the router table and outfeed (`ROUTER_H`).
+- **Casters** 3" locking, plates 4" off the floor (`CASTER_H`).
+- **Tops**: every cart that couples has its top surface at 36" (`WORK_H`), overhanging the body
+  1-1/2" (`TOP_OVERHANG`) on each face that couples or carries rails, flush with the hitch blocks and
+  rails, so coupled carts make one continuous surface with no gap or step. 39" (`ROUTER_H`) is only
+  for outfeed supports beside the router table.
 - **Rails**: the tool wall's 1x4 over a 1x2 spacer, 1-1/2" proud, bottom edges at 16", 24", 32" and
-  40" (`RAIL_Z`); a face has those it has room for (`rail_heights(top)`).
+  40" (`RAIL_Z`); a face has those that leave a hung holder room to lift clear under the top
+  (`rail_heights(underside)`).
 - **Hitch**: two 6" 2x4 blocks flat on a face, 1-1/2" proud, bottoms at 10-1/4"; on a side 1" and 13"
   from the front edge, on a front or back 3" to 9" either side of the middle. A toggle draw latch
   across the blocks' tops; right sides and backs carry latches, left sides and fronts keepers.
-- **Tool plate**: 24" x 16" of 3/4" plywood in a pocket of 1x2 cleats on a cart top, held by two
-  1/4-20 knobs into T-nuts.
+- **Tool plate**: 24" x 16" of 3/4" plywood, flush in a two-layer top: a sub-top 3/4" down, and on
+  it whole-width 1x boards along the sides and across the back that frame the plate, held by two
+  1/4-20 knobs into T-nuts. `top_size(side, back)` gives the top sizes that makes (1x3 sides and a
+  1x8 back: 29-1/8" x 23-5/16").
 
 A cart design calls `add_rails(d, Face(...), heights)`, `add_hitch(d, Face(...))` and
-`add_plate_pocket(d, x0, y0, top_z)`; each adds its parts (and hardware) in place, or, with
+`add_plate_pocket(d, x0, y0, sub_z, side=, back=)`; each adds its parts (and hardware) in place, or, with
 `put=d.prop, prefix="show "`, as props. `Face(side, plane, start, length)` names a cart face: its
 side, its world x or y, and its extent. The tool wall's holders use `hanger()`. The **Cart Standard**
 design shows all of it on two stand-in carts (with a motion that rolls them apart) and builds the

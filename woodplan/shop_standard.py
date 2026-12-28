@@ -6,8 +6,11 @@ in the right places. Every size is from the floor or from a cart's face, never f
 so carts of different builds still line up.
 
   Casters      3" locking casters, plate mounted 4" off the floor (CASTER_H).
-  Heights      36" for work surfaces (the workbench), 39" for the router table and anything that
-               supports work coming off it.
+  Tops         every cart that couples has its top surface at 36" (WORK_H, the workbench's height), and
+               its top overhangs the body 1-1/2" on every face that couples or carries rails: flush with
+               the hitch blocks' and rails' faces, so coupled carts make one continuous surface with no
+               gap and no step. 39" (ROUTER_H) is the router table's, and only for outfeed and infeed
+               supports standing beside it; nothing couples at that height.
   Rails        the tool wall's square-lip rail: a 1x4 over a 1x2 spacer along its bottom edge, 1-1/2"
                proud of the face, leaving a slot 3/4" wide and 2" deep behind the rail's top half.
                Bottom edges 16", 24", 32" and 40" off the floor (the wall's 8" pitch); a cart has those
@@ -18,10 +21,13 @@ so carts of different builds still line up.
                wide). A toggle draw latch on the blocks' tops pulls two carts tight. Right sides and backs
                carry the latches, left sides and fronts the keepers: any cart's right couples to any cart's
                left, and any back to any front.
-  Tool plate   16" deep x 24" wide, 3/4" plywood (three from a 2' x 4' panel, one crosscut each). It slides
-               between two 1x2 side cleats into a back cleat on a cart top, front edge flush with the top's,
-               and two 1/4-20 knobs through its front corners into T-nuts hold it down. A tool bolts to a
-               plate; changing tools is two knobs.
+  Tool plate   16" deep x 24" wide, 3/4" plywood (three from a 2' x 4' panel, one crosscut each). A cart
+               that takes tools has a two-layer top: a sub-top 3/4" under the surface, and on it a layer of
+               1x boards that frames the plate: one along each side (full depth) and one or more across the
+               back. The plate drops into the opening at the front, flush with the boards and with the
+               top's front edge, and two 1/4-20 knobs through its front corners into T-nuts in the
+               sub-top hold it down. A tool bolts to a plate; changing tools is two knobs. The boards are
+               whole widths, never ripped, so such a top comes in set sizes (top_size()).
 """
 from __future__ import annotations
 
@@ -33,12 +39,14 @@ WORK_H = 36.0
 ROUTER_H = 39.0
 
 T = 0.75
+TOP_OVERHANG = 1.5                    # = HITCH_PROUD = RAIL_PROUD: coupled tops butt
 RAIL_W, SPACER_W = 3.5, 1.5           # the rail (1x4) and the spacer under it (1x2)
 RAIL_PROUD = 2 * T
 RAIL_PITCH = 8.0
 RAIL_Z = (16.0, 24.0, 32.0, 40.0)     # rail bottom edges above the floor
 HOLDER_TOP = RAIL_W + SPACER_W        # a holder's back plate tops out this far above its rail's bottom
 LIP_W = 2.5                           # a holder's lip (1x3)
+HOLDER_LIFT = 1.5                     # room above a holder to lift its lip over a rail
 
 HITCH_Z = 10.25                       # hitch block bottoms
 HITCH_L, HITCH_H, HITCH_PROUD = 6.0, 3.5, 1.5
@@ -51,6 +59,7 @@ PLATE_CLR = 1 / 16                    # each side, in the pocket
 KNOB_IN = 1.5                         # knob centres in from the plate's front corners
 
 FACES = ("left", "right", "front", "back")
+BOARD_W = {"1x2": 1.5, "1x3": 2.5, "1x4": 3.5, "1x6": 5.5, "1x8": 7.25, "1x10": 9.25, "1x12": 11.25}
 
 
 class Face:
@@ -99,8 +108,9 @@ def _board(d: Design, key: str, w: float, note: str = "", prefix: str = "") -> s
 
 
 def rail_heights(top: float, bottom: float = 0.0) -> list:
-    """The standard rail heights whose rail fits between `bottom` and `top` (world z)."""
-    return [z for z in RAIL_Z if z >= bottom and z + RAIL_W <= top]
+    """The standard rail heights usable under `top` (world z of whatever is above the face: the
+    underside of the cart top's overhang): a holder hung there still lifts clear of the rail."""
+    return [z for z in RAIL_Z if z >= bottom and z + HOLDER_TOP + HOLDER_LIFT <= top]
 
 
 def add_rails(d: Design, face: Face, heights, *, group: str = "rails", put=None, u0: float = 0.0,
@@ -159,37 +169,45 @@ def add_hitch(d: Design, face: Face, *, group: str = "hitch", put=None, prefix: 
     return parts
 
 
-def add_plate_pocket(d: Design, x0: float, y0: float, top_z: float, *, group: str = "tool plate",
-                     put=None, prefix: str = "") -> list:
-    """The cleats on a cart top (its front-left corner at x0, y0; its surface at top_z) that hold a tool
-    plate: two side cleats and a back cleat, 1x2 flat. Returns the cleats; the plate itself starts at
-    plate_origin()."""
-    m2 = _board(d, "1x2", SPACER_W, "Tool plate cleats", prefix)
+def top_size(side: str = "1x3", back=("1x6",)) -> tuple:
+    """(width, depth) of a cart top, overhang included, whose top layer frames a tool plate with `side`
+    boards along the sides and the `back` boards across the back."""
+    for k in (side, *back):
+        if k not in BOARD_W:
+            raise ValueError(f"top-layer boards are whole 1x widths: {', '.join(BOARD_W)}")
+    return (PLATE_W + 2 * PLATE_CLR + 2 * BOARD_W[side], PLATE_D + PLATE_CLR + sum(BOARD_W[k] for k in back))
+
+
+def add_plate_pocket(d: Design, x0: float, y0: float, sub_z: float, *, side: str = "1x3", back=("1x6",),
+                     group: str = "tool plate", put=None, prefix: str = "") -> list:
+    """The top layer of a cart top that takes a tool plate, on a sub-top whose surface is at sub_z (so
+    the top surface is sub_z + 3/4") and whose front-left corner, overhang included, is at x0, y0. The
+    sub-top is the cart's own part, of the size top_size(side, back). Returns the boards; the plate
+    itself goes at plate_origin()."""
+    w, dp = top_size(side, back)
+    sw = BOARD_W[side]
     put = put or d.add
-    c = PLATE_CLR
-    pw, pd = PLATE_W + 2 * c, PLATE_D + c
-    parts = [
-        Part("Plate cleat", (x0, y0, top_z), (SPACER_W, pd + SPACER_W, T), m2, tag="left", grain="y", group=group,
-             notes="Flat on the top, along the pocket's left side."),
-        Part("Plate cleat", (x0 + SPACER_W + pw, y0, top_z), (SPACER_W, pd + SPACER_W, T), m2, tag="right",
-             grain="y", group=group, notes="Flat on the top, along the pocket's right side."),
-        Part("Plate cleat", (x0 + SPACER_W, y0 + pd, top_z), (pw, SPACER_W, T), m2, tag="back", grain="x",
-             group=group, notes="Across the back: the plate's stop."),
-    ]
+    ms = _board(d, side, sw, "Top layer: along the sides of the tool plate", prefix)
+    parts = [Part("Top board", (x0, y0, sub_z), (sw, dp, T), ms, tag="left", grain="y", group=group,
+                  notes="Along the top's left edge, full depth: the plate's left side."),
+             Part("Top board", (x0 + w - sw, y0, sub_z), (sw, dp, T), ms, tag="right", grain="y", group=group,
+                  notes="Along the top's right edge, full depth: the plate's right side.")]
+    y = y0 + PLATE_D + PLATE_CLR
+    for k, b in enumerate(back):
+        mb = _board(d, b, BOARD_W[b], "Top layer: behind the tool plate", prefix)
+        parts.append(Part("Top board", (x0 + sw, y, sub_z), (w - 2 * sw, BOARD_W[b], T), mb, tag=f"back {k + 1}",
+                          grain="x", group=group,
+                          notes="Across the back between the side boards" + (": the plate's stop." if k == 0 else ".")))
+        y += BOARD_W[b]
     put(*parts)
     if put == d.add:
-        d.add_hardware("1/4-20 T-nuts", 2, f"In the cart top, under the tool plate's front corners, {fmt_in(KNOB_IN)} in")
+        d.add_hardware("1/4-20 T-nuts", 2, f"In the sub-top, under the tool plate's front corners, {fmt_in(KNOB_IN)} in")
         d.add_hardware("1/4-20 star knobs with 1-1/2\" studs", 2, "Hold the tool plate down")
     return parts
 
 
-def pocket_width() -> float:
-    """Width the plate pocket takes on a cart top, cleats included."""
-    return PLATE_W + 2 * PLATE_CLR + 2 * SPACER_W
-
-
-def plate_origin(x0: float, y0: float, top_z: float) -> tuple:
-    return (x0 + SPACER_W + PLATE_CLR, y0, top_z)
+def plate_origin(x0: float, y0: float, sub_z: float, side: str = "1x3") -> tuple:
+    return (x0 + BOARD_W[side] + PLATE_CLR, y0, sub_z)
 
 
 def hanger(d: Design, name: str, x0: float, w: float, top: float, grp: str) -> None:
