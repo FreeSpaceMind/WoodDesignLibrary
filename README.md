@@ -93,6 +93,10 @@ A cart design calls `add_rails(d, Face(...), heights)`, `add_hitch(d, Face(...))
 side, its world x or y, and its extent. The tool wall's holders use `hanger()`. The **Cart Standard**
 design shows all of it on two stand-in carts (with a motion that rolls them apart) and builds the
 story stick that marks the heights on any cart, and a tool plate.
+The **Utility Cart** is the first cart built to it: a 2x4 frame with a two-layer 1x top framing a
+flush tool plate, hitch blocks on both sides (lapping the posts, so they screw into them), rails on
+the sides and back, and two slatted shelves. A latch side buys the draw latches; each latch's keeper
+goes on the cart that couples to it, so a keeper side buys nothing.
 
 ## The page
 

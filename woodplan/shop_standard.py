@@ -162,10 +162,10 @@ def add_hitch(d: Design, face: Face, *, group: str = "hitch", put=None, prefix: 
                                  f"{fmt_in(HITCH_PROUD)} proud. Its top carries a draw latch's "
                                  + ("latch." if latch else "keeper."))))
     put(*parts)
-    if put == d.add:
-        d.add_hardware("Toggle draw latch, about 3\" (latch and keeper)", 2,
-                       f"The {face.side} hitch blocks get the " + ("latches" if latch else "keepers")
-                       + "; the matching halves go on the cart it couples to")
+    if put == d.add and latch:      # each comes with its keeper, which goes on the next cart's blocks
+        d.add_hardware("Toggle draw latch, about 3\", with its keeper", 2,
+                       f"Latches on the {face.side} hitch blocks' tops; their keepers go on the "
+                       + ("left" if face.side == "right" else "front") + " blocks of the cart it couples to")
     return parts
 
 
